@@ -49,25 +49,35 @@ def decode_qoi(data: bytes) -> Image.Image:
                         b2 = data[p]
                         p += 1
                         run = (((b1 & 0x1F) << 8) | b2) + 32
-                elif (b1 & 0xC0) == 0x80:  # QOI_DIFF_8 (0x80..0xBF)
-                    r = (r + ((b1 >> 4) & 0x03) - 2) & 0xFF
-                    g = (g + ((b1 >> 2) & 0x03) - 2) & 0xFF
-                    b = (b + (b1 & 0x03) - 2) & 0xFF
-                elif (b1 & 0xE0) == 0xC0:  # QOI_DIFF_16 (0xC0..0xDF)
+                elif (b1 & 0xC0) == 0x80:  # QOI_DIFF_8 (2-bit signed two's complement)
+                    dr = (b1 >> 4) & 0x03
+                    dg = (b1 >> 2) & 0x03
+                    db = b1 & 0x03
+                    r = (r + (dr - 4 if dr >= 2 else dr)) & 0xFF
+                    g = (g + (dg - 4 if dg >= 2 else dg)) & 0xFF
+                    b = (b + (db - 4 if db >= 2 else db)) & 0xFF
+                elif (b1 & 0xE0) == 0xC0:  # QOI_DIFF_16 (5-bit R, 4-bit G, 4-bit B signed)
                     b2 = data[p]
                     p += 1
-                    r = (r + (b1 & 0x1F) - 16) & 0xFF
-                    g = (g + ((b2 >> 4) & 0x0F) - 8) & 0xFF
-                    b = (b + (b2 & 0x0F) - 8) & 0xFF
-                elif (b1 & 0xF0) == 0xE0:  # QOI_DIFF_24 (0xE0..0xEF)
+                    dr = b1 & 0x1F
+                    dg = (b2 >> 4) & 0x0F
+                    db = b2 & 0x0F
+                    r = (r + (dr - 32 if dr >= 16 else dr)) & 0xFF
+                    g = (g + (dg - 16 if dg >= 8 else dg)) & 0xFF
+                    b = (b + (db - 16 if db >= 8 else db)) & 0xFF
+                elif (b1 & 0xF0) == 0xE0:  # QOI_DIFF_24 (5-bit R, G, B, A signed)
                     b2 = data[p]
                     b3 = data[p + 1]
                     p += 2
                     merged = ((b1 & 0x0F) << 16) | (b2 << 8) | b3
-                    r = (r + ((merged >> 15) & 0x1F) - 16) & 0xFF
-                    g = (g + ((merged >> 10) & 0x1F) - 16) & 0xFF
-                    b = (b + ((merged >> 5) & 0x1F) - 16) & 0xFF
-                    a = (a + (merged & 0x1F) - 16) & 0xFF
+                    dr = (merged >> 15) & 0x1F
+                    dg = (merged >> 10) & 0x1F
+                    db = (merged >> 5) & 0x1F
+                    da = merged & 0x1F
+                    r = (r + (dr - 32 if dr >= 16 else dr)) & 0xFF
+                    g = (g + (dg - 32 if dg >= 16 else dg)) & 0xFF
+                    b = (b + (db - 32 if db >= 16 else db)) & 0xFF
+                    a = (a + (da - 32 if da >= 16 else da)) & 0xFF
                 else:  # QOI_COLOR (0xF0..0xFF)
                     if b1 & 0x08:
                         r = data[p]; p += 1
@@ -171,7 +181,8 @@ def collect_needed_sprites(repo_root: str) -> set:
         for m in re.findall(r'(?:"s"|s|sprite)\s*:\s*"([^"]+)"', txt):
             if m and not m.startswith("assets/") and not m.startswith("http"):
                 needed.add(m)
-        # Também extrair nomes de sprites de URLs antigas de monstros/itens (ex: .../Akora_spr.webp)
+        for m in re.findall(r'sprite:([A-Za-z0-9_]+)', txt):
+            needed.add(m)
         for m in re.findall(r'/([A-Za-z0-9_]+_spr)\.webp', txt):
             needed.add(m)
     # Sprites extras de fontes de drop no Codex

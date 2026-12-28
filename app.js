@@ -3881,8 +3881,6 @@
               <div class="muted">Exclusive Drops: <strong>${b.items.length}</strong></div>
             </div>
           </div>
-          ${lvlPillsHtml}
-          <div id="bd-tier-container"></div>
           <div id="bd-exclusive-container" data-bd-section="exclusive"></div>
           <div id="bd-pool-container" data-bd-section="pool"></div>
           <div id="boss-detail-empty" class="muted" style="display:none; font-size:12px;">Nenhum item encontrado para este filtro.</div>
