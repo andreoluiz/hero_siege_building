@@ -546,9 +546,29 @@
     if (editorScreen.classList.contains("active")) {
       if (activeView === "view-items") renderItemsView();
       if (activeView === "view-codex") renderCodexView();
+      if (pickerModal?.classList.contains("open")) {
+        renderPickerList();
+        renderPickerPreview();
+      }
     }
   };
   itemsAtlasImg.src = "assets/atlases/atlas_items.webp";
+
+  const catalogSpriteByKey = new Map();
+  if (typeof EQUIPMENT_CATALOG !== "undefined") {
+    for (const c of EQUIPMENT_CATALOG) if (c.k && c.s) catalogSpriteByKey.set(c.k, c.s);
+  }
+  if (typeof FULL_RELICS !== "undefined") {
+    for (const r of FULL_RELICS) if (r.k && r.s) catalogSpriteByKey.set(r.k, r.s);
+  }
+
+  function resolveItemSprite(it) {
+    if (!it) return null;
+    if (typeof it.sprite === "string" && (it.sprite.startsWith("assets/") || it.sprite.startsWith("data:"))) {
+      return it.sprite;
+    }
+    return getSpriteUrl(it.k, it.s || catalogSpriteByKey.get(it.k));
+  }
 
   function sliceAtlasSprite(spriteName) {
     if (!spriteName) return null;
@@ -591,17 +611,19 @@
     if (!runes?.length) return "";
     if (layout) {
       const cols = runeGridCols(runes.length, layout.bases || []);
-      return `<div class="runeword-socket-grid" style="grid-template-columns:repeat(${cols}, minmax(54px, auto));">${runes.map((rune, idx) =>
-        `<span class="rw-socket-cell" title="#${idx + 1}: ${rune.name}">
+      return `<div class="runeword-socket-grid" style="grid-template-columns:repeat(${cols}, minmax(54px, auto));">${runes.map((rune, idx) => {
+        const sp = getSpriteUrl(null, rune.sprite);
+        return `<span class="rw-socket-cell" title="#${idx + 1}: ${rune.name}">
           <span class="rw-socket-idx">${idx + 1}</span>
-          <img src="${getSpriteUrl(null, rune.sprite)}" alt="${rune.name}" loading="lazy">
+          ${sp ? `<img src="${sp}" alt="${rune.name}" loading="lazy">` : `<code>${rune.name}</code>`}
           ${showNames ? `<code>${rune.name}</code>` : ""}
-        </span>`
-      ).join("")}</div>`;
+        </span>`;
+      }).join("")}</div>`;
     }
-    return `<span class="runeword-icons">${runes.map(rune =>
-      `<span class="runeword-rune"><img src="${getSpriteUrl(null, rune.sprite)}" alt="${rune.name}" title="${rune.name}" loading="lazy">${showNames ? `<code>${rune.name}</code>` : ""}</span>`
-    ).join("")}</span>`;
+    return `<span class="runeword-icons">${runes.map(rune => {
+      const sp = getSpriteUrl(null, rune.sprite);
+      return `<span class="runeword-rune">${sp ? `<img src="${sp}" alt="${rune.name}" title="${rune.name}" loading="lazy">` : `<code>${rune.name}</code>`}${showNames ? `<code>${rune.name}</code>` : ""}</span>`;
+    }).join("")}</span>`;
   }
 
   function hasRange(st) {
@@ -1724,7 +1746,7 @@
     const makeBox = (key, label, pos, filterSlot) => {
       const it = state.gear[key];
       const rCls = it ? `r-${it.rarity}` : "r-empty";
-      const sprite = it?.sprite || (filterSlot === "charm" && it ? getSpriteUrl(it.k) : null);
+      const sprite = resolveItemSprite(it);
       const runes = it?.rarity === "runeword" ? renderRuneSequence(it.k) : "";
       const img = runes || (sprite ? `<img src="${sprite}" alt="${it.name}" />`
         : it ? `<span class="pd-item-name">${it.name}</span>` : "");
@@ -1815,7 +1837,7 @@
     }
     const stars = state.stars[key] || 0;
     const isEquip = key.startsWith("slot:");
-    const sprite = it.sprite || (key.startsWith("charm:") ? getSpriteUrl(it.k) : null);
+    const sprite = resolveItemSprite(it);
     const runes = it.rarity === "runeword" ? renderRuneSequence(it.k) : "";
     const thumb = runes || (sprite ? `<img src="${sprite}" alt="${it.name}" />` : `<span>⚔️</span>`);
 
@@ -3624,10 +3646,11 @@
       body.innerHTML = list.map((k, idx) => {
         const keyId = `key_${idx}`;
         keyMap.set(keyId, k);
+        const keyIcon = k.icon ? (k.icon.startsWith("sprite:") ? getSpriteUrl(null, k.icon) : k.icon) : null;
         return `
         <div class="cx-card cx-key-card" data-key-id="${keyId}" tabindex="0" role="button">
           <div class="cx-head">
-            ${k.icon ? `<img class="cx-icon" src="${k.icon}" loading="lazy" />` : `<span class="cx-icon" style="display:flex;align-items:center;justify-content:center;">🗝️</span>`}
+            ${keyIcon ? `<img class="cx-icon" src="${keyIcon}" loading="lazy" />` : `<span class="cx-icon" style="display:flex;align-items:center;justify-content:center;">🗝️</span>`}
             <span class="cx-title">${k.name}</span>
             <span class="cx-sub" style="margin-left:auto;text-transform:uppercase;font-size:10px;">${k.cat || "key"}</span>
           </div>

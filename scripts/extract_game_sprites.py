@@ -181,6 +181,8 @@ def collect_needed_sprites(repo_root: str) -> set:
         for m in re.findall(r'(?:"s"|s|sprite)\s*:\s*"([^"]+)"', txt):
             if m and not m.startswith("assets/") and not m.startswith("http"):
                 needed.add(m)
+        for m in re.findall(r'"([A-Za-z0-9_]+_spr)"', txt):
+            needed.add(m)
         for m in re.findall(r'sprite:([A-Za-z0-9_]+)', txt):
             needed.add(m)
         for m in re.findall(r'/([A-Za-z0-9_]+_spr)\.webp', txt):
