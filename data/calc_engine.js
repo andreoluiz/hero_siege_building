@@ -21,7 +21,8 @@ window.PoBEngine = (function () {
   function compute({
     stageId, equipped, relics, diffPenalty, config, mainSkillInfo,
     overrideSwap, getRollFn, hasRangeFn, getStarsFn, getSocketsFn,
-    characterLevel = 100, attributes = {}, buffs = []
+    characterLevel = 100, attributes = {}, buffs = [],
+    incarnation = { stats: {}, resCap: 75, points: 0 }
   }) {
     const cfg = Object.assign({
       enemyType: "boss",
@@ -34,10 +35,7 @@ window.PoBEngine = (function () {
       enemyArmorBreak: true
     }, config || {});
 
-    const inc = typeof window.getIncarnationBonuses === "function"
-      ? window.getIncarnationBonuses()
-      : { str: 0, vit: 0, life: 0, allRes: 0, resCap: 75, ias: 0, moveSpeed: 0, lifeSteal: 0, physDmg: 0, crit: 0, critDmg: 0, armor: 0, dr: 0, points: 0 };
-
+    const inc = incarnation;
     const charLvl = characterLevel;
 
     const raw = {};
@@ -69,18 +67,7 @@ window.PoBEngine = (function () {
     // Incarnation Tree
     if (inc.points > 0) {
       const tName = `Incarnation Tree (${inc.points} pts)`;
-      add("strength_flat", inc.str, "Tree", tName);
-      add("vitality_flat", inc.vit, "Tree", tName);
-      add("life_flat", inc.life, "Tree", tName);
-      add("all_resist_percent", inc.allRes, "Tree", tName);
-      add("attack_speed_percent", inc.ias, "Tree", tName);
-      add("movement_speed_percent", inc.moveSpeed, "Tree", tName);
-      add("life_stolen_per_hit_percent", inc.lifeSteal, "Tree", tName);
-      add("enhanced_dmg_percent", inc.physDmg, "Tree", tName);
-      add("critical_strike_chance_percent", inc.crit, "Tree", tName);
-      add("critical_strike_dmg_percent", inc.critDmg, "Tree", tName);
-      add("defense_base", inc.armor, "Tree", tName);
-      add("reduced_physical_dmg_taken_percent", inc.dr, "Tree", tName);
+      for (const [stat, value] of Object.entries(inc.stats)) add(stat, value, "Tree", tName);
     }
 
     // 1. Equipamentos + Charms (Rolls + Estrelas + Sockets)
@@ -89,7 +76,8 @@ window.PoBEngine = (function () {
       const item = isSwapped ? overrideSwap.item : entry.item;
       if (!item || item.rarity === "empty" || item.rarity === "locked") continue;
 
-      const stars = !isSwapped && typeof getStarsFn === "function" ? getStarsFn(stageId, entry.overrideKey) : 0;
+      const keepEnhancements = !isSwapped || overrideSwap.preserveEnhancements;
+      const stars = keepEnhancements && typeof getStarsFn === "function" ? getStarsFn(stageId, entry.overrideKey) : 0;
       const starMult = item.rarity === "runeword" ? 1 : (1 + stars * 0.1);
       const itemLabel = stars > 0 ? `${item.name} (${stars}★)` : item.name;
       const srcType = entry.overrideKey.startsWith("charm:") ? "Charm" : "Item";
@@ -97,7 +85,7 @@ window.PoBEngine = (function () {
       (item.st || []).forEach((st, idx) => {
         if (!st.sid) return;
         let val = isSwapped
-          ? (hasRangeFn(st) ? Math.round((st.min1 + st.max1) / 2) : (st.min1 ?? 0))
+          ? (overrideSwap.rolls?.[idx] ?? (hasRangeFn(st) ? Math.round((st.min1 + st.max1) / 2) : (st.min1 ?? 0)))
           : (Number(getRollFn(stageId, entry.overrideKey, idx, st)) || 0);
 
         if (stars > 0 && st.sid !== "all_skills_flat" && st.sid !== "socketed_flat" && st.sid !== "attacks_per_second_base") {
@@ -112,7 +100,7 @@ window.PoBEngine = (function () {
         }
       });
 
-      if (!isSwapped && typeof getSocketsFn === "function") {
+      if (keepEnhancements && typeof getSocketsFn === "function") {
         const sockArr = getSocketsFn(stageId, entry.overrideKey) || [];
         for (const gemKey of sockArr) {
           const gem = window.SOCKET_GEMS[gemKey];
@@ -216,8 +204,11 @@ window.PoBEngine = (function () {
     let skillDmgType = "Physical";
     let skillMultPct = 100;
     let skillFlatDmg = 0;
+    let skillHasFlatDamage = false;
+    let skillDamageKnown = !mainSkillInfo?.name;
     let synergyBonusPct = 0;
     let speedScaler = "aps";
+    let orbitalDamagePct = 0;
     const skillSources = [];
 
     if (mainSkillInfo && mainSkillInfo.name) {
@@ -225,6 +216,10 @@ window.PoBEngine = (function () {
       const meta = mainSkillInfo.meta;
       skillDmgType = (meta?.damageType && meta.damageType[0]) || "Physical";
       speedScaler = meta?.speedScaler || "aps";
+      if (meta?.tags?.includes("Orbital")) {
+        orbitalDamagePct = g("orbiting_skill_dmg_percent");
+        if (meta.tags.includes("Spell")) orbitalDamagePct += g("orbital_spell_dmg_percent");
+      }
 
       const elemSkillKey = `${skillDmgType.toLowerCase()}_skills_flat`;
       const extraSk = allSkills + (skillDmgType === "Physical" ? physSkills : g(elemSkillKey));
@@ -232,17 +227,20 @@ window.PoBEngine = (function () {
       skillSources.push({ value: mainSkillInfo.baseLvl || 1, source: "Skill", name: `${skillName} (Alocado)` });
       if (extraSk > 0) skillSources.push({ value: extraSk, source: "Gear", name: `+All / ${skillDmgType} Skills` });
 
-      if (meta?.effects?.length) {
-        const dmgEff = meta.effects.find(e => /damage/i.test(e.desc || "")) || meta.effects[0];
-        if (dmgEff) {
-          const val = (dmgEff.startingValue || 0) + (dmgEff.perLevelValue || 0) * skillEffLvl;
-          if (dmgEff.mark === "%") {
-            skillMultPct = Math.max(100, Math.round(val));
-            skillSources.push({ value: skillMultPct, source: "Main Skill", name: `${skillName} Lv ${skillEffLvl} (${dmgEff.desc})` });
-          } else {
-            skillFlatDmg = Math.max(20, Math.round(val));
-            skillSources.push({ value: skillFlatDmg, source: "Main Skill", name: `${skillName} Lv ${skillEffLvl} (Flat)` });
-          }
+      const damage = window.SkillScaling.directDamage(meta, skillEffLvl);
+      if (damage) {
+        skillDamageKnown = true;
+        if (damage.multiplier) skillMultPct = damage.multiplier.value;
+        if (damage.flat) {
+          skillFlatDmg = damage.flat.value;
+          skillHasFlatDamage = true;
+        }
+        for (const component of [damage.multiplier, damage.flat].filter(Boolean)) {
+          skillSources.push({
+            value: component.value,
+            source: "Main Skill",
+            name: `${skillName} Lv ${skillEffLvl} (${component.effect.desc})`
+          });
         }
       }
 
@@ -294,7 +292,7 @@ window.PoBEngine = (function () {
         (weaponAvg + flatPhys + skillFlatDmg) *
         (skillMultPct / 100) *
         (1 + synergyBonusPct / 100) *
-        (1 + (ed + attackDmgPct + condBonusPct) / 100) *
+        (1 + (ed + attackDmgPct + orbitalDamagePct + condBonusPct) / 100) *
         (1 + totalStr * 0.008) *
         (1 + Math.min(1, crit / 100) * (Math.max(100, critDmg) / 100 - 1)) *
         (1 + Math.min(1, deadlyChance / 100) * (deadlyDmg / 100)) *
@@ -306,10 +304,10 @@ window.PoBEngine = (function () {
       const enemyPen = g(`enemy_${elemKey}_resist_percent`) + g("enemy_all_resist_percent");
       const effEnemyRes = Math.max(-50, enemy.elemRes - enemyPen);
       avgHit =
-        (Math.max(60, skillFlatDmg) + elemFlat) *
+        ((skillHasFlatDamage ? skillFlatDmg : 60) + elemFlat) *
         (skillMultPct / 100) *
         (1 + synergyBonusPct / 100) *
-        (1 + (elemPct + condBonusPct) / 100) *
+        (1 + (elemPct + orbitalDamagePct + condBonusPct) / 100) *
         (1 + totalInt * 0.009) *
         (1 + Math.min(1, crit / 100) * (Math.max(100, critDmg) / 100 - 1)) *
         (1 - effEnemyRes / 100);
@@ -331,7 +329,7 @@ window.PoBEngine = (function () {
 
     return {
       raw, sources, getSources, diffPenalty, charLvl, incPts: inc.points, resCap: baseCap,
-      skillName, skillEffLvl, skillDmgType, skillMultPct, synergyBonusPct, skillSources, avgHit,
+      skillName, skillEffLvl, skillDmgType, skillMultPct, skillDamageKnown, synergyBonusPct, skillSources, avgHit,
       enemyLabel: enemy.label,
       totalStr, totalDex, totalInt, totalVit, totalEnergy, totalArmor, totalAR,
       armorMitPct: Math.round(armorMit * 100),

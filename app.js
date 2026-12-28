@@ -1,5 +1,26 @@
 // ==================== HERO SIEGE BUILDING (PoB Desktop App) ====================
 (function () {
+  const RUNEWORD_BASE_SLOTS = {
+    "Body Armor": "body", Helmet: "helm", Shield: "offhand", Boots: "boots",
+    Axe: "weapon", Book: "weapon", Bow: "weapon", Cane: "weapon",
+    Chainsaw: "weapon", Claw: "weapon", Dagger: "weapon", Flask: "weapon",
+    Gun: "weapon", Mace: "weapon", Polearm: "weapon", Spellblade: "weapon",
+    Staff: "weapon", Sword: "weapon", Throwing: "weapon", Wand: "weapon"
+  };
+  const EQUIPMENT_CATALOG = FULL_CATALOG.filter(item => item.r !== "runeword")
+    .concat(FULL_AMULETS, FULL_RINGS, FULL_POTIONS, FULL_RUNEWORDS.map(runeword => {
+      const previous = FULL_CATALOG.find(item => item.r === "runeword" && item.k === runeword.id);
+      return {
+        ...previous,
+        k: runeword.id,
+        n: `${runeword.name} (Runeword)`,
+        r: "runeword",
+        lvl: runeword.lvl,
+        tier: `${runeword.sockets}s`,
+        st: BOOT_RUNEWORD_STATS[runeword.id] || (previous?.st?.length ? previous.st : runeword.st),
+        slots: [...new Set(runeword.bases.map(base => RUNEWORD_BASE_SLOTS[base]).filter(Boolean))]
+      };
+    }));
   const SAVE_KEY = "hs_building_state_v1";
   const LIBRARY_KEY = "hs_building_library_v1";
   const ATTRIBUTE_BUDGET = 400;
@@ -10,8 +31,25 @@
     "cast speed": "faster_cast_rate_percent",
     "movement speed": "movement_speed_percent",
     "physical damage reduction": "reduced_physical_dmg_taken_percent",
+    "increased orbiting skill damage": "orbiting_skill_dmg_percent",
+    "increased orbital spell damage": "orbital_spell_dmg_percent",
     "life replenish": "life_replenish_percent",
     "life steal": "life_steal_percent"
+  };
+  const POTION_BUFF_STATS = {
+    ...BUFF_STATS,
+    "attack damage": "attack_dmg_percent",
+    "attack rating": "attack_rating_percent",
+    "critical strike damage": "critical_strike_dmg_percent",
+    "defense": "defense_percent",
+    "magic skill damage": "magic_skill_dmg_percent",
+    "magic find": "magic_find_percent",
+    "gold amount": "extra_gold_from_kills_percent",
+    "all resistances": "all_resist_percent",
+    "damage to burning targets increased by": "extra_dmg_to_burning_percent",
+    "strength increased by": "strength_flat",
+    "vitality increased by": "vitality_flat",
+    "all skills increased by": "all_skills_flat"
   };
 
   const SLOT_KEYS = [
@@ -83,6 +121,25 @@
       for (let x = cell.col; x < cell.col + cw; x++) mask |= 1n << BigInt(y * 3 + x);
     }
     return (mask & CHARM_CELL_MASK) === mask ? mask : 0n;
+  }
+
+  function findCharmPlacement(key, entry, occupied) {
+    const clicked = CHARM_CELLS[Number(key.split(":")[1])];
+    const size = { cw: entry.width, ch: entry.height };
+    const clickedMask = charmMask(clicked, { cw: 1, ch: 1 });
+    if (!clickedMask) return null;
+
+    // Prefer the clicked cell as the anchor when possible. Otherwise shift
+    // the anchor up and left until the charm fits while covering that cell.
+    for (let row = clicked.row; row >= Math.max(0, clicked.row - size.ch + 1); row--) {
+      for (let col = clicked.col; col >= Math.max(0, clicked.col - size.cw + 1); col--) {
+        const index = CHARM_CELLS.findIndex(cell => cell.row === row && cell.col === col);
+        if (index < 0) continue;
+        const mask = charmMask(CHARM_CELLS[index], size);
+        if ((mask & clickedMask) && !(mask & occupied)) return `charm:${index}`;
+      }
+    }
+    return null;
   }
 
   function equippedCharms() {
@@ -196,6 +253,10 @@
     const def = defaultState();
     if (!raw || !raw.classId) return def;
     const merged = Object.assign(def, raw);
+    const boots = merged.gear?.["slot:boots"];
+    if (boots?.rarity === "runeword" && !boots.st?.length && BOOT_RUNEWORD_STATS[boots.k]) {
+      merged.gear = { ...merged.gear, "slot:boots": { ...boots, st: BOOT_RUNEWORD_STATS[boots.k] } };
+    }
     merged.config = Object.assign({}, defaultState().config, raw.config || {});
     if (raw.config?.enemyFrostbitten === undefined) merged.config.enemyFrostbitten = !!raw.config?.enemyFrozen;
     if (raw.config?.activeBuffs === undefined && raw.config?.unholyForm) merged.config.activeBuffs = { "skill:unholyForm": true };
@@ -258,8 +319,16 @@
   // ==================== HELPERS ====================
   function getSpriteUrl(k, s) {
     if (k && typeof ITEM_SPRITES !== "undefined" && ITEM_SPRITES[k]) return ITEM_SPRITES[k];
-    if (s) return `https://mistersleepycat.info/assets/img/planner/s10/items/${s}.webp`;
-    return null;
+    const sprite = s || CHARM_SPRITES[k];
+    return sprite ? `https://mistersleepycat.info/assets/img/planner/s10/items/${encodeURIComponent(sprite)}.webp` : null;
+  }
+
+  function renderRuneSequence(key, showNames = false) {
+    const runes = RUNEWORD_SPRITES[key];
+    if (!runes?.length) return "";
+    return `<span class="runeword-icons">${runes.map(rune =>
+      `<span class="runeword-rune"><img src="${getSpriteUrl(null, rune.sprite)}" alt="${rune.name}" title="${rune.name}" loading="lazy">${showNames ? `<code>${rune.name}</code>` : ""}</span>`
+    ).join("")}</span>`;
   }
 
   function hasRange(st) {
@@ -274,6 +343,7 @@
   }
 
   function formatStatLine(st, val) {
+    if (st.label) return st.min1 == null ? st.label : `${st.label}: ${val}${st.unit || ""}`;
     if (st.sid === "chance_when_attacking" || st.sid === "chance_when_casting" || st.sid === "chance_when_struck") {
       return `${val}% chance: ${st.spell || "Proc"}`;
     }
@@ -295,6 +365,23 @@
       sprite: getSpriteUrl(entry.k, entry.s), st: entry.st || [],
       width: entry.width, height: entry.height
     };
+  }
+
+  function itemRequirementInfo(item, slot) {
+    const weapon = ITEM_WEAPON_DETAILS[item.k];
+    const requiredLevel = Number(item.lvl ?? weapon?.level) || 0;
+    const parts = [];
+    if (requiredLevel > 0) {
+      const belowLevel = requiredLevel > state.level;
+      const label = item.r === "runeword" || item.rarity === "runeword" ? "Recipe level" : "Required level";
+      parts.push(`<span class="${belowLevel ? "item-level-warning" : ""}">${label} ${requiredLevel}${belowLevel ? ` (character level ${state.level})` : ""}</span>`);
+    }
+    if (weapon) {
+      parts.push(`<span>${weapon.type} · ${weapon.hands === 1 ? "One-handed" : "Two-handed"}</span>`);
+    } else if (slot === "weapon" && (item.r === "runeword" || item.rarity === "runeword")) {
+      parts.push("<span>Handedness depends on the base weapon</span>");
+    }
+    return parts.length ? `<div class="item-requirements">${parts.join("")}</div>` : "";
   }
 
   function fmtCompact(n) {
@@ -495,10 +582,54 @@
     return reachable;
   }
 
-  function canAllocateIncarnation(node, allocated) {
-    if (node.t === "root") return true;
-    const reachable = reachableIncarnation(allocated);
-    return incarnationNeighbors.get(node.i).some(id => reachable.has(id));
+  const incarnationRoots = INCARNATION_TREE.nodes.filter(node => node.t === "root").map(node => node.i);
+
+  function planIncarnationChange(nodeId, allocated) {
+    const current = new Set(allocated);
+    const reachable = reachableIncarnation(current);
+    if (current.has(nodeId)) {
+      current.delete(nodeId);
+      const remaining = reachableIncarnation(current);
+      const changed = new Set([nodeId]);
+      for (const id of reachable) {
+        if (remaining.has(id)) continue;
+        current.delete(id);
+        changed.add(id);
+      }
+      return { next: [...current], changed, path: [], removing: true };
+    }
+
+    // A linked allocated node costs zero. An unallocated starting point costs one.
+    const queue = [...reachable];
+    const parent = new Map(queue.map(id => [id, null]));
+    for (const id of reachable) {
+      for (const neighbor of incarnationNeighbors.get(id)) {
+        if (parent.has(neighbor)) continue;
+        parent.set(neighbor, id);
+        queue.push(neighbor);
+      }
+    }
+    for (const root of incarnationRoots) {
+      if (parent.has(root)) continue;
+      parent.set(root, null);
+      queue.push(root);
+    }
+    for (const id of queue) {
+      if (id === nodeId) break;
+      for (const neighbor of incarnationNeighbors.get(id)) {
+        if (parent.has(neighbor)) continue;
+        parent.set(neighbor, id);
+        queue.push(neighbor);
+      }
+    }
+    if (!parent.has(nodeId)) return null;
+
+    const path = [];
+    for (let id = nodeId; id !== null; id = parent.get(id)) path.push(id);
+    path.reverse();
+    const changed = new Set(path.filter(id => !current.has(id)));
+    for (const id of changed) current.add(id);
+    return { next: [...current], changed, path, removing: false };
   }
 
   const cams = {
@@ -508,36 +639,49 @@
   let treeSearch = "";
   let hoveredTreeNode = null;
 
-  window.getIncarnationBonuses = function () {
-    const tree = TREES.incarnation;
-    const alloc = state.incarnation || [];
-    const out = { str: 0, vit: 0, life: 0, allRes: 0, resCap: 75, ias: 0, moveSpeed: 0, lifeSteal: 0, physDmg: 0, crit: 0, critDmg: 0, armor: 0, dr: 0, points: alloc.length };
-    for (const id of alloc) {
-      const n = tree.byId.get(id);
-      if (!n) continue;
-      for (const line of (n.e || [])) {
-        const l = line.toLowerCase();
-        const m = line.match(/([+-]?\d+(?:\.\d+)?)(%?)/);
-        if (!m) continue;
-        const val = parseFloat(m[1]);
-        if (l.includes("cap on all resistances")) out.resCap = Math.min(out.resCap, val);
-        else if (l.includes("all resistances")) out.allRes += val;
-        else if (l.includes("all attributes")) { out.str += val; out.vit += val; }
-        else if (l.includes("to strength")) out.str += val;
-        else if (l.includes("to vitality")) out.vit += val;
-        else if (l.includes("maximum life") && !m[2]) out.life += val;
-        else if (l.includes("attack speed")) out.ias += val;
-        else if (l.includes("movement speed")) out.moveSpeed += val;
-        else if (l.includes("life steal")) out.lifeSteal += val;
-        else if (l.includes("physical") && l.includes("damage")) out.physDmg += val;
-        else if (l.includes("critical") && l.includes("chance")) out.crit += val;
-        else if (l.includes("critical") && l.includes("damage")) out.critDmg += val;
-        else if (l.includes("armor") || l.includes("defense")) out.armor += val;
-        else if (l.includes("damage reduction")) out.dr += val;
+  let incarnationPreview = null;
+  let treeCalcBaseline = null;
+  const treeEffects = {
+    "to maximum life": "life_flat", "increased maximum life": "life_percent",
+    "to maximum mana": "mana_flat", "increased maximum mana": "mana_percent",
+    "to strength": "strength_flat", "to dexterity": "dexterity_flat",
+    "to intelligence": "intelligence_flat", "to vitality": "vitality_flat", "to energy": "energy_flat",
+    "to all attributes": "all_attributes_flat", "increased total strength": "strength_increase_percent",
+    "to all resistances": "all_resist_percent", "increased attack speed": "attack_speed_percent",
+    "increased movement speed": "movement_speed_percent", "increased faster cast rate": "faster_cast_rate_percent",
+    "increased life steal": "life_stolen_per_hit_percent", "increased mana steal": "mana_stolen_per_hit_percent",
+    "increased physical damage": "enhanced_dmg_percent", "to physical damage": "additive_physical_dmg_flat",
+    "increased critical strike damage": "critical_strike_dmg_percent",
+    "chance to critically strike": "critical_strike_chance_percent",
+    "chance for a deadly blow": "deadly_blow_chance_percent",
+    "to armor": "armor_flat", "to defense": "defense_base", "to attack rating": "attack_rating_flat",
+    "physical damage reduction": "reduced_physical_dmg_taken_percent",
+    "increased orbiting skill damage": "orbiting_skill_dmg_percent",
+    "increased orbital spell damage": "orbital_spell_dmg_percent"
+  };
+  for (const type of ["arcane", "cold", "fire", "lightning", "magic", "poison"]) {
+    treeEffects[`increased ${type} skill damage`] = `${type}_skill_dmg_percent`;
+    treeEffects[`to ${type} skill damage`] = `${type}_skill_dmg_flat`;
+    treeEffects[`to ${type} resistance`] = `${type}_resist_percent`;
+  }
+
+  function getIncarnationBonuses(allocated) {
+    const stats = {};
+    let resCap = 75;
+    for (const id of allocated) {
+      const node = TREES.incarnation.byId.get(id);
+      for (const line of node?.e || []) {
+        const parts = line.match(/^([+-]?\d+(?:\.\d+)?)(?:%)?\s+(.+)$/);
+        if (!parts) continue;
+        const value = Number(parts[1]);
+        const effect = parts[2].toLowerCase();
+        if (effect === "cap on all resistances") resCap = Math.min(resCap, value);
+        const stat = treeEffects[effect];
+        if (stat) stats[stat] = (stats[stat] || 0) + value;
       }
     }
-    return out;
-  };
+    return { stats, resCap, points: allocated.length };
+  }
 
   function nodeR(n) {
     const t = (n.t || "").toLowerCase();
@@ -616,12 +760,26 @@
       treeCtx.stroke();
     }
 
+    const preview = treeMode === "incarnation" ? incarnationPreview : null;
+    if (preview?.path.length > 1) {
+      treeCtx.beginPath();
+      preview.path.forEach((id, index) => {
+        const node = tree.byId.get(id);
+        if (index === 0) treeCtx.moveTo(node.x, node.y);
+        else treeCtx.lineTo(node.x, node.y);
+      });
+      treeCtx.strokeStyle = "#38bdf8";
+      treeCtx.lineWidth = 6;
+      treeCtx.stroke();
+    }
+
     treeCtx.imageSmoothingEnabled = false;
     for (const n of tree.nodes) {
       if (n.x < vMinX || n.x > vMaxX || n.y < vMinY || n.y > vMaxY) continue;
       const r = nodeR(n);
       const isAlloc = alloc.has(n.i);
       const isHover = hoveredTreeNode && hoveredTreeNode.i === n.i;
+      const previewColor = preview?.changed.has(n.i) ? (preview.removing ? "#fb7185" : "#38bdf8") : null;
       const isMatch = treeSearch && `${n.n || ""} ${(n.e || []).join(" ")}`.toLowerCase().includes(treeSearch);
       const isBig = r >= 22;
 
@@ -636,7 +794,7 @@
         treeCtx.beginPath();
         treeCtx.arc(n.x, n.y, r - 1.5, 0, Math.PI * 2);
         treeCtx.clip();
-        treeCtx.globalAlpha = isAlloc || isHover || isMatch ? 1 : 0.42;
+        treeCtx.globalAlpha = isAlloc || isHover || isMatch || previewColor ? 1 : 0.42;
         const pad = r * 0.92;
         treeCtx.drawImage(img, ar[0], ar[1], ar[2], ar[3], n.x - pad, n.y - pad, pad * 2, pad * 2);
         treeCtx.restore();
@@ -644,8 +802,8 @@
 
       treeCtx.beginPath();
       treeCtx.arc(n.x, n.y, r, 0, Math.PI * 2);
-      treeCtx.lineWidth = isHover ? 4.5 : (isAlloc || isMatch ? 3.2 : (isBig ? 2.4 : 1.6));
-      treeCtx.strokeStyle = isHover ? "#facc15" : (isMatch ? "#38bdf8" : (isAlloc ? (isBig ? "#fbbf24" : "#ef4444") : (isBig ? "#7c5e3a" : "#3d2e4a")));
+      treeCtx.lineWidth = isHover || previewColor ? 4.5 : (isAlloc || isMatch ? 3.2 : (isBig ? 2.4 : 1.6));
+      treeCtx.strokeStyle = previewColor || (isHover ? "#facc15" : (isMatch ? "#38bdf8" : (isAlloc ? (isBig ? "#fbbf24" : "#ef4444") : (isBig ? "#7c5e3a" : "#3d2e4a"))));
       treeCtx.stroke();
     }
     treeCtx.restore();
@@ -654,6 +812,81 @@
   let tDrag = false, tMoved = false, tLX = 0, tLY = 0;
   const treeTip = document.getElementById("tree-hover-tip");
 
+  function treeNodeAtPointer(e) {
+    const rect = treeCanvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+    if (sx < 0 || sy < 0 || sx > rect.width || sy > rect.height) return null;
+    const cam = cams[treeMode];
+    const wx = (sx - cam.x) / cam.zoom, wy = (sy - cam.y) / cam.zoom;
+    const pad = 6 / Math.max(0.2, cam.zoom);
+    let hit = null, best = Infinity;
+    for (const node of TREES[treeMode].nodes) {
+      const radius = nodeR(node) + pad;
+      const distance = (node.x - wx) ** 2 + (node.y - wy) ** 2;
+      if (distance <= radius * radius && distance < best) {
+        best = distance;
+        hit = node;
+      }
+    }
+    return hit;
+  }
+
+  function renderTreeImpact(plan) {
+    treeCalcBaseline ||= runCalc(null, state.incarnation);
+    const next = runCalc(null, plan.next);
+    const fields = [
+      ["totalStr", "Strength"], ["totalDex", "Dexterity"], ["totalInt", "Intelligence"],
+      ["totalVit", "Vitality"], ["totalEnergy", "Energy"],
+      ["estEhp", "effective HP"], ["hp", "Life"], ["mana", "Mana"], ["totalArmor", "Armor"],
+      ["totalAR", "Attack Rating"], ["aps", "attacks/casts per second"],
+      ["effFire", "Fire Res."], ["effCold", "Cold Res."], ["effLight", "Lightning Res."],
+      ["effPoison", "Poison Res."], ["effArcane", "Arcane Res."], ["resCap", "Res. Cap"],
+      ["moveSpeed", "Movement Speed"], ["lifeSteal", "Life Steal"], ["manaSteal", "Mana Steal"],
+      ["crit", "Crit Chance"], ["critDmg", "Crit Damage"], ["dr", "Physical Damage Reduction"]
+    ];
+    const rows = fields.flatMap(([key, label], i) => {
+      const delta = Number((next[key] - treeCalcBaseline[key]).toFixed(2));
+      if (!delta) return [];
+      const unit = i >= 11 ? " pp" : "";
+      return [`<div class="${delta > 0 ? "delta-up" : "delta-down"}">${delta > 0 ? "+" : ""}${delta.toLocaleString()}${unit} ${label}</div>`];
+    });
+    const dpsDelta = next.estDps - treeCalcBaseline.estDps;
+    const deltaClass = dpsDelta > 0 ? "delta-up" : dpsDelta < 0 ? "delta-down" : "muted";
+    const action = plan.removing ? "Remove" : "Allocate";
+    return `<div class="tree-impact"><strong>${action} ${plan.changed.size} ${plan.changed.size === 1 ? "point" : "points"}</strong>
+      <div class="tree-skill-impact">
+        <strong>${next.skillName} DPS</strong>
+        ${next.skillDamageKnown
+          ? `<span class="${deltaClass}">${dpsDelta > 0 ? "+" : ""}${dpsDelta.toLocaleString()}</span>
+             <div class="muted">${treeCalcBaseline.estDps.toLocaleString()} → ${next.estDps.toLocaleString()}</div>`
+          : '<div class="muted">Direct damage scaling unavailable</div>'}
+      </div>
+      ${rows.join("")}</div>`;
+  }
+
+  function updateTreeHover(node, e) {
+    if (node !== hoveredTreeNode) {
+      hoveredTreeNode = node;
+      incarnationPreview = node && treeMode === "incarnation"
+        ? planIncarnationChange(node.i, state.incarnation) : null;
+      if (node) {
+        const allocated = (state[treeMode] || []).includes(node.i);
+        treeTip.innerHTML = `<strong>${node.n || "Node"}</strong> <span class="muted">(${allocated ? "Allocated" : "Unallocated"})</span>
+          ${(node.e || []).map(effect => `<div>${effect}</div>`).join("")}
+          ${incarnationPreview ? renderTreeImpact(incarnationPreview) : ""}`;
+      }
+      drawTree();
+    }
+    treeTip.classList.toggle("visible", !!node);
+    if (node) posTip(treeTip, e);
+  }
+
+  function clearTreeHover() {
+    hoveredTreeNode = null;
+    incarnationPreview = null;
+    treeTip.classList.remove("visible");
+  }
+
   treeCanvas.addEventListener("mousedown", e => {
     if (e.button !== 0) return;
     tDrag = true;
@@ -661,69 +894,45 @@
     tLX = e.clientX;
     tLY = e.clientY;
   });
+  treeCanvas.addEventListener("mouseleave", () => {
+    clearTreeHover();
+    drawTree();
+  });
   window.addEventListener("mousemove", e => {
     if (activeView !== "view-tree") return;
-    const rect = treeCanvas.getBoundingClientRect();
-    const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
     if (tDrag) {
       const dx = e.clientX - tLX, dy = e.clientY - tLY;
-      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) tMoved = true;
-      cams[treeMode].x += dx; cams[treeMode].y += dy;
+      if (!tMoved && Math.hypot(dx, dy) < 4) return;
+      tMoved = true;
+      clearTreeHover();
+      cams[treeMode].x += dx;
+      cams[treeMode].y += dy;
       tLX = e.clientX; tLY = e.clientY;
       drawTree();
       return;
     }
-    if (sx >= 0 && sy >= 0 && sx <= rect.width && sy <= rect.height) {
-      const cam = cams[treeMode];
-      const wx = (sx - cam.x) / cam.zoom, wy = (sy - cam.y) / cam.zoom;
-      const pad = 6 / Math.max(0.2, cam.zoom);
-      let hit = null, best = Infinity;
-      for (const n of TREES[treeMode].nodes) {
-        const r = nodeR(n) + pad;
-        const d2 = (n.x - wx) ** 2 + (n.y - wy) ** 2;
-        if (d2 <= r * r && d2 < best) { best = d2; hit = n; }
-      }
-      if (hit !== hoveredTreeNode) {
-        hoveredTreeNode = hit;
-        drawTree();
-      }
-      if (hit) {
-        const isA = (state[treeMode] || []).includes(hit.i);
-        const canAllocate = treeMode !== "incarnation" || canAllocateIncarnation(hit, new Set(state.incarnation));
-        const action = isA ? "Allocated" : canAllocate ? "Click to allocate" : "Requires a connected path";
-        treeTip.innerHTML = `<strong style="color:${isA ? "#fbbf24" : "#fff"}">${hit.n || "Node"}</strong> <span class="muted">(${action})</span><br/>${(hit.e || []).map(x => `<div style="color:#93c5fd">• ${x}</div>`).join("")}`;
-        treeTip.classList.add("visible");
-        posTip(treeTip, e);
-      } else {
-        treeTip.classList.remove("visible");
-      }
-    } else {
-      treeTip.classList.remove("visible");
-    }
+    if (e.target === treeCanvas) updateTreeHover(treeNodeAtPointer(e), e);
   });
 
   window.addEventListener("mouseup", e => {
     if (!tDrag) return;
     tDrag = false;
-    if (!tMoved && hoveredTreeNode && treeCanvas.contains(e.target)) {
-      const arr = new Set(state[treeMode] || []);
-      const node = hoveredTreeNode;
-      if (arr.has(node.i)) {
-        const reachableBefore = treeMode === "incarnation" ? reachableIncarnation(arr).size : 0;
-        arr.delete(node.i);
-        if (treeMode === "incarnation" && reachableIncarnation(arr).size < reachableBefore - 1) {
-          treeTip.textContent = "Remove dependent nodes first.";
-          return;
-        }
-      } else {
-        if (treeMode === "incarnation" && !canAllocateIncarnation(node, arr)) return;
-        arr.add(node.i);
-      }
-      state[treeMode] = Array.from(arr);
-      saveState();
-      recalcAll();
-      drawTree();
+    if (tMoved || e.target !== treeCanvas) return;
+    const node = treeNodeAtPointer(e);
+    if (!node) return;
+    if (treeMode === "incarnation") {
+      const plan = planIncarnationChange(node.i, state.incarnation);
+      if (!plan) return;
+      state.incarnation = plan.next;
+    } else {
+      const allocated = new Set(state.ether || []);
+      if (allocated.has(node.i)) allocated.delete(node.i);
+      else allocated.add(node.i);
+      state.ether = [...allocated];
     }
+    saveState();
+    recalcAll();
+    updateTreeHover(node, e);
   });
 
   treeCanvas.addEventListener("wheel", e => {
@@ -734,6 +943,7 @@
     const nextZ = Math.max(0.1, Math.min(1.6, cam.zoom * (e.deltaY < 0 ? 1.15 : 0.87)));
     const wx = (sx - cam.x) / cam.zoom, wy = (sy - cam.y) / cam.zoom;
     cam.zoom = nextZ; cam.x = sx - wx * nextZ; cam.y = sy - wy * nextZ;
+    updateTreeHover(treeNodeAtPointer(e), e);
     drawTree();
   }, { passive: false });
 
@@ -839,8 +1049,24 @@
     return `background-image:url('assets/atlases/atlas_skills.webp');background-position:-${ar[0]*scale}px -${ar[1]*scale}px;background-size:${meta[0]*scale}px ${meta[1]*scale}px;`;
   }
 
+  function renderSkillEffects(meta, level) {
+    const rows = (meta?.effects || []).flatMap(effect => {
+      const base = window.SkillScaling.effectValue(effect, 1);
+      const current = window.SkillScaling.effectValue(effect, level);
+      const gain = effect.perLevelValue ?? 0;
+      if (base === null || current === null) return [];
+      const unit = effect.mark === "x" ? "×" : effect.mark || "";
+      const format = value => `${Number(value.toFixed(2)).toLocaleString()}${unit}`;
+      return [`<tr><th scope="row">${effect.desc}</th><td>${format(base)}</td><td>${gain > 0 ? "+" : ""}${format(gain)}</td><td>${format(current)}</td></tr>`];
+    });
+    return rows.length ? `<table class="skill-effect-table">
+      <thead><tr><th scope="col">Effect</th><th scope="col">Lv 1</th><th scope="col">Per level</th><th scope="col">Lv ${level}</th></tr></thead>
+      <tbody>${rows.join("")}</tbody></table>`
+      : '<p class="muted">No numeric scaling data available.</p>';
+  }
+
   function buildRichSkillTooltip(sk, curLvl) {
-    const meta = (typeof SKILLS_META_BY_ID !== "undefined" && sk.key) ? SKILLS_META_BY_ID[sk.key] : null;
+    const meta = window.SkillScaling.metadata(sk, CLASS_TREES[state.classId]?.name);
     const lvl = Math.max(1, curLvl);
     const dmgTypes = meta?.damageType?.length ? `[${meta.damageType.join(", ")}]` : "";
     const typeLbl = meta?.type ? `[${meta.type.charAt(0).toUpperCase() + meta.type.slice(1)}]` : (sk.t ? `[${sk.t}]` : "");
@@ -856,16 +1082,6 @@
 
     const tagsHtml = meta?.tags?.length ? `<div class="hst-tags">${meta.tags.join(", ")}</div>` : "";
     const scalerHtml = meta?.speedScaler ? `<div class="hst-scaler">⚔️ ${meta.speedScaler === "aps" ? "Attack Speed" : "Faster Cast Rate"}</div>` : "";
-
-    let effHtml = "";
-    if (meta?.effects?.length) {
-      effHtml = `<div class="hst-effects">` + meta.effects.map(ef => {
-        const curV = Math.round((ef.startingValue + (ef.perLevelValue || 0) * lvl) * 10) / 10;
-        const nxtV = Math.round((ef.startingValue + (ef.perLevelValue || 0) * (lvl + 1)) * 10) / 10;
-        const mk = ef.mark || "";
-        return `<div class="hst-eff-row"><span class="hst-eff-lbl">${ef.desc}</span><span class="hst-eff-val">${curV}${mk} <span style="color:#888">⋙</span> ${nxtV}${mk}</span></div>`;
-      }).join("") + `</div>`;
-    }
 
     let synHtml = "";
     if (meta?.synergy?.length) {
@@ -892,101 +1108,114 @@
       <div class="hst-desc">${sk.d || ""}</div>
       ${tagsHtml}
       ${scalerHtml}
-      ${effHtml}
+      ${renderSkillEffects(meta, lvl)}
       ${synHtml}
     `;
   }
 
   let activePentagramSkill = null;
+  let inspectedSubskill = null;
 
-  function openSubSkillsModal(sk) {
-    activePentagramSkill = sk;
+  function openSubSkillsModal(skill) {
+    activePentagramSkill = skill;
+    inspectedSubskill = null;
+    skillTip.classList.remove("visible");
     const modal = document.getElementById("subskill-modal");
-    document.getElementById("subskill-title").textContent = sk.n.toUpperCase();
+    document.getElementById("subskill-title").textContent = skill.n;
     renderPentagramModal();
     modal.classList.add("open");
+    document.getElementById("subskill-close").focus();
   }
 
-  function renderPentagramModal() {
-    const sk = activePentagramSkill;
-    if (!sk) return;
-    const subs = sk.subs || [];
-    const edges = sk.se || [];
-    const bySi = Object.fromEntries(subs.map(s => [s.si, s]));
-
-    // Posição em % no board (o nó -1 é a skill principal embaixo no centro)
-    const getPos = si => {
-      if (si === -1) return { x: 50, y: 86 };
-      const n = bySi[si];
-      if (!n) return { x: 50, y: 50 };
-      return { x: n.x * 100, y: n.y * 84 + 4 };
+  function renderPentagramModal(focusId) {
+    const skill = activePentagramSkill;
+    if (!skill) return;
+    const subs = skill.subs || [];
+    const byId = new Map(subs.map(node => [node.si, node]));
+    const score = id => state.subskills[`${skill.i}:${id}`] || 0;
+    const spent = subs.reduce((sum, node) => sum + score(node.si), 0);
+    const position = id => {
+      if (id === -1) return { x: 50, y: 84 };
+      const node = byId.get(id);
+      return node ? { x: 5 + node.x * 90, y: 4 + node.y * 88 } : null;
+    };
+    const place = id => {
+      const { x, y } = position(id);
+      return `left:${x}%;top:${y}%`;
     };
 
-    const spent = subs.reduce((acc, s) => acc + (state.subskills[`${sk.i}:${s.si}`] || 0), 0);
-    document.getElementById("pentagram-spent").textContent = `${spent} / 20 points in sub-tree`;
+    document.getElementById("pentagram-spent").textContent = `${spent} / 20 points allocated`;
     document.getElementById("pentagram-left").textContent = `${Math.max(0, 20 - spent)} LEFT`;
-
-    const svg = document.getElementById("pentagram-svg");
-    svg.innerHTML = edges.map(([a, b]) => {
-      const pa = getPos(a), pb = getPos(b);
-      const ptsA = a === -1 ? 1 : (state.subskills[`${sk.i}:${a}`] || 0);
-      const ptsB = b === -1 ? 1 : (state.subskills[`${sk.i}:${b}`] || 0);
-      const lit = ptsA > 0 && ptsB > 0;
-      return `<line x1="${pa.x}%" y1="${pa.y}%" x2="${pb.x}%" y2="${pb.y}%" class="${lit ? "lit" : ""}" />`;
+    document.getElementById("pentagram-svg").innerHTML = (skill.se || []).map(([a, b]) => {
+      const start = position(a), end = position(b);
+      if (!start || !end) return "";
+      const lit = (a === -1 || score(a) > 0) && (b === -1 || score(b) > 0);
+      return `<line x1="${start.x}%" y1="${start.y}%" x2="${end.x}%" y2="${end.y}%" class="${lit ? "lit" : ""}" />`;
     }).join("");
 
-    const nodesLayer = document.getElementById("pentagram-nodes");
-    nodesLayer.innerHTML = subs.map(sub => {
-      const key = `${sk.i}:${sub.si}`;
-      const pts = state.subskills[key] || 0;
-      const max = sub.max || 5;
-      const isBig = sub.nb === 1;
-      const pos = getPos(sub.si);
-      const btnPx = isBig ? 44 : 32;
-      const cls = pts >= max ? "maxed" : (pts > 0 ? "lit" : "");
+    const layer = document.getElementById("pentagram-nodes");
+    layer.innerHTML = subs.map(node => {
+      const points = score(node.si), max = node.max || 5;
+      const major = node.nb === 1;
+      const status = points >= max ? "maxed" : points > 0 ? "lit" : "";
       return `
-        <div class="pg-node ${pts > 0 ? "lit" : ""}" style="left:${pos.x}%;top:${pos.y}%;">
-          <button type="button" class="pg-btn ${isBig ? "big" : ""} ${cls}" data-pg-si="${sub.si}">
-            <div class="pg-sprite" style="${skillSpriteBg(sub.s, btnPx)}"></div>
-          </button>
-          <span class="pg-cnt">${pts}/${max}</span>
-        </div>
-      `;
+        <button type="button" class="pg-node pg-btn ${major ? "big" : ""} ${status}"
+          style="${place(node.si)}" aria-label="${node.n}, rank ${points} of ${max}" data-pg-si="${node.si}">
+          <span class="pg-sprite" style="${skillSpriteBg(node.s, major ? 40 : 28)}"></span>
+          <span class="pg-cnt" aria-hidden="true">${points}/${max}</span>
+        </button>`;
     }).join("") + `
-      <div class="pg-center-skill">
-        <div class="pg-center-box">
-          <div class="sk-sprite" style="${skillSpriteBg(sk.s, 48)}"></div>
-        </div>
-        <span class="pg-center-lbl">${sk.n}</span>
-      </div>
-    `;
+      <button type="button" class="pg-node pg-center-box" style="${place(-1)}" aria-label="${skill.n} skill details">
+        <span class="pg-sprite" style="${skillSpriteBg(skill.s, 44)}"></span>
+        <span class="pg-center-lbl" aria-hidden="true">${skill.n}</span>
+      </button>`;
 
-    nodesLayer.querySelectorAll(".pg-btn").forEach(btn => {
-      const si = Number(btn.dataset.pgSi);
-      const sub = bySi[si];
-      const key = `${sk.i}:${si}`;
-      const max = sub.max || 5;
-      btn.addEventListener("click", () => {
-        if (spent < 20) {
-          state.subskills[key] = Math.min(max, (state.subskills[key] || 0) + 1);
-          saveState();
-          renderPentagramModal();
-        }
+    function showDetails(node) {
+      inspectedSubskill = node?.si ?? null;
+      layer.querySelectorAll("[data-pg-si]").forEach(button => {
+        button.classList.toggle("inspected", button.dataset.pgSi === String(inspectedSubskill));
       });
-      btn.addEventListener("contextmenu", e => {
-        e.preventDefault();
-        state.subskills[key] = Math.max(0, (state.subskills[key] || 0) - 1);
+      const panel = document.getElementById("pentagram-details");
+      if (node) {
+        panel.innerHTML = `<h3>${node.n}</h3><p class="muted">${score(node.si)} / ${node.max || 5} ranks</p>
+          <p>${node.d || "No effect description available."}</p>
+          <p class="muted">Numeric effects by rank are unavailable.</p>`;
+      } else {
+        const level = Math.max(1, state.skills[skill.i] || 0);
+        const meta = window.SkillScaling.metadata(skill, CLASS_TREES[state.classId]?.name);
+        panel.innerHTML = `<h3>${skill.n}</h3><p>${skill.d || ""}</p>${renderSkillEffects(meta, level)}`;
+      }
+    }
+
+    layer.querySelector(".pg-center-box").addEventListener("click", () => showDetails(null));
+    layer.querySelectorAll("[data-pg-si]").forEach(button => {
+      const id = Number(button.dataset.pgSi);
+      const node = byId.get(id);
+      function changeRank(amount) {
+        const points = score(id);
+        if (amount > 0 && spent >= 20) return;
+        const next = Math.max(0, Math.min(node.max || 5, points + amount));
+        if (next === points) return;
+        state.subskills[`${skill.i}:${id}`] = next;
+        inspectedSubskill = id;
         saveState();
-        renderPentagramModal();
+        renderPentagramModal(id);
+      }
+      button.addEventListener("click", () => changeRank(1));
+      button.addEventListener("contextmenu", event => {
+        event.preventDefault();
+        changeRank(-1);
       });
-      btn.addEventListener("mouseenter", e => {
-        globalTip.innerHTML = `<strong style="color:#fde68a">${sub.n}</strong> <span class="muted">(${state.subskills[key] || 0}/${max})</span><div style="margin-top:4px;color:#cbd5e1">${sub.d || ""}</div>`;
-        globalTip.classList.add("visible");
-        posTip(globalTip, e);
+      button.addEventListener("mouseenter", () => showDetails(node));
+      button.addEventListener("focus", () => showDetails(node));
+      button.addEventListener("keydown", event => {
+        if (event.key !== "-") return;
+        event.preventDefault();
+        changeRank(-1);
       });
-      btn.addEventListener("mousemove", e => posTip(globalTip, e));
-      btn.addEventListener("mouseleave", () => globalTip.classList.remove("visible"));
     });
+    showDetails(byId.get(inspectedSubskill));
+    if (focusId !== undefined) layer.querySelector(`[data-pg-si="${focusId}"]`)?.focus();
   }
 
   // ==================== ITEMS VIEW (PRINT 2) ====================
@@ -1000,7 +1229,10 @@
     const makeBox = (key, label, pos, filterSlot) => {
       const it = state.gear[key];
       const rCls = it ? `r-${it.rarity}` : "r-empty";
-      const img = it && it.sprite ? `<img src="${it.sprite}" alt="${it.name}" />` : "";
+      const sprite = it?.sprite || (filterSlot === "charm" && it ? getSpriteUrl(it.k) : null);
+      const runes = it?.rarity === "runeword" ? renderRuneSequence(it.k) : "";
+      const img = runes || (sprite ? `<img src="${sprite}" alt="${it.name}" />`
+        : it ? `<span class="pd-item-name">${it.name}</span>` : "");
       return `<button type="button" aria-label="${label}" class="pd-slot ${rCls} ${inspectedKey === key ? "selected" : ""}" style="left:${pos.x}%;top:${pos.y}%;width:${pos.w}%;height:${pos.h}%;" data-key="${key}" data-label="${label}" data-fslot="${filterSlot}">${img}</button>`;
     };
 
@@ -1095,14 +1327,16 @@
     }
     const stars = state.stars[key] || 0;
     const isEquip = key.startsWith("slot:");
-    const thumb = it.sprite ? `<img src="${it.sprite}" alt="${it.name}" />` : `<span>⚔️</span>`;
+    const sprite = it.sprite || (key.startsWith("charm:") ? getSpriteUrl(it.k) : null);
+    const runes = it.rarity === "runeword" ? renderRuneSequence(it.k) : "";
+    const thumb = runes || (sprite ? `<img src="${sprite}" alt="${it.name}" />` : `<span>⚔️</span>`);
 
     let rollHtml = "";
     if (it.st && it.st.length) {
       rollHtml = it.st.map((st, idx) => {
         const val = getRoll("gear-5", key, idx, st);
         const rng = hasRange(st);
-        const step = Number.isInteger(st.min1) && Number.isInteger(st.max1) ? 1 : 0.1;
+        const step = Number.isInteger(st.min1) && Number.isInteger(st.max1) ? 1 : it.rareJewelleryBase ? "any" : 0.1;
         if (!rng) return `<li class="roll-row">• ${formatStatLine(st, val)}</li>`;
         return `
           <li class="roll-row ranged" data-ridx="${idx}">
@@ -1119,6 +1353,9 @@
       }).join("");
     } else {
       rollHtml = (it.stats || []).map(s => `<li class="roll-row">• ${s}</li>`).join("");
+      if (!rollHtml && it.rarity === "runeword") {
+        rollHtml = '<li class="muted">No stat data available for this runeword.</li>';
+      }
     }
 
     let extraHtml = "";
@@ -1146,6 +1383,7 @@
         <div>
           <div class="insp-title sl-val r-${it.rarity}">${it.name}${stars > 0 ? " " + "★".repeat(stars) : ""}</div>
           <div class="insp-sub">${lbl}${it.tier ? " • Tier " + it.tier : ""}${it.drop ? " • " + it.drop : ""}</div>
+          ${itemRequirementInfo(it, key.startsWith("slot:") ? key.slice(5) : key)}
         </div>
       </div>
       <ul class="roll-list">${rollHtml}</ul>
@@ -1194,6 +1432,12 @@
     pickerCtx = { key, lbl, fslot };
     pickerRarity = "";
     pickerSearch.value = "";
+    const rareButton = document.getElementById("picker-create-rare-charm");
+    rareButton.hidden = !rareBasesForSlot(fslot);
+    const rareType = { charm: "Charm", amulet: "Amulet", ring: "Ring", belt: "Belt" }[fslot];
+    const existingRare = state.gear[key]?.rareCharmBase || state.gear[key]?.rareJewelleryBase;
+    if (rareType) rareButton.textContent = `${existingRare ? "Edit" : "Create"} Rare ${rareType}`;
+    pickerSearch.placeholder = fslot === "charm" ? "Search name or size (e.g. 3×3)" : "Search item name...";
     document.getElementById("picker-title").textContent = fslot === "augment" ? "Select Augment" : `Equip — ${lbl}`;
     pickerRarities.style.display = (fslot === "relic" || fslot === "augment") ? "none" : "flex";
     pickerRarities.querySelectorAll(".pob-btn").forEach(b => b.classList.toggle("active", b.dataset.r === ""));
@@ -1206,6 +1450,7 @@
     if (!pickerCtx) return;
     const q = pickerSearch.value.trim().toLowerCase();
     const { key, fslot } = pickerCtx;
+    const charmSizeQuery = fslot === "charm" ? /^(\d+)\s*[x×]\s*(\d+)$/.exec(q) : null;
 
     if (fslot === "augment") {
       const list = FULL_AUGMENTS.filter(a => !q || a.n.toLowerCase().includes(q) || (a.d || "").toLowerCase().includes(q));
@@ -1230,67 +1475,315 @@
     const charmCandidates = fslot === "charm" ? Object.values(HS_ITEMS_DB)
       .filter(({ metadata, hidden }) => metadata.type === "Charm" && !hidden)
       .map(({ metadata: m, stats }) => ({
-        k: m.tkey, n: m.name, slot: "charm", r: m.rarity.toLowerCase(),
+        k: m.tkey, n: m.name, slot: "charm", r: m.rarity === "Satanic Set" ? "set" : m.rarity.toLowerCase(),
         tier: m.tier, lvl: m.lvlreq, width: m.Width, height: m.Height, st: stats
-      })) : null;
+      })).concat(CHARM_CATALOG_EXTRA) : null;
     const charmOccupied = charmCandidates
       ? equippedCharms().filter(charm => charm.key !== key).reduce((mask, charm) => mask | charm.mask, 0n)
       : 0n;
     const list = isRelic
       ? FULL_RELICS.filter(r => !q || r.n.toLowerCase().includes(q) || (r.td || "").toLowerCase().includes(q))
-      : (charmCandidates || FULL_CATALOG).filter(it => {
-          if (charmCandidates) {
-            const mask = charmMask(CHARM_CELLS[Number(key.split(":")[1])], { cw: it.width, ch: it.height });
-            if (!mask || (mask & charmOccupied)) return false;
-          }
+      : (charmCandidates || EQUIPMENT_CATALOG).filter(it => {
           const slot = it.slot === "body"
             ? ({ gloves: "gloves", boots: "boots", helm: "helm", belt: "belt", shield: "offhand" }[it.sub] || it.slot)
             : it.slot;
-          const sm = fslot === "offhand" ? (slot === "offhand" || slot === "weapon") : slot === fslot;
+          const slots = it.slots || [slot];
+          const sm = slots.includes(fslot) || (fslot === "offhand" && slots.includes("weapon"));
           if (!sm) return false;
           if (pickerRarity && it.r !== pickerRarity) return false;
+          if (charmSizeQuery) {
+            return it.width === Number(charmSizeQuery[1]) && it.height === Number(charmSizeQuery[2]);
+          }
           if (q && !it.n.toLowerCase().includes(q)) return false;
           return true;
         });
 
-    const sliced = list;
+    const placements = charmCandidates
+      ? new Map(list.map(item => [item, findCharmPlacement(key, item, charmOccupied)]))
+      : null;
+    const sliced = charmCandidates
+      ? list.sort((a, b) => Number(!!placements.get(b)) - Number(!!placements.get(a)) || a.n.localeCompare(b.n))
+      : list;
     const baseCalc = !isRelic ? runCalc() : null;
     pickerGrid.innerHTML = sliced.map((e, idx) => {
       const sp = getSpriteUrl(e.k, e.s);
-      const th = sp ? `<img src="${sp}" loading="lazy" />` : `<span>${isRelic ? "🩸" : "⚔️"}</span>`;
+      const runes = e.r === "runeword" ? renderRuneSequence(e.k) : "";
+      const th = runes || (sp ? `<img src="${sp}" loading="lazy" />` : `<span>${isRelic ? "🩸" : "⚔️"}</span>`);
       let delta = "";
-      if (!isRelic && baseCalc && baseCalc.estDps > 0 && e.st && e.st.length) {
+      const fits = !placements || !!placements.get(e);
+      if (fits && !isRelic && baseCalc?.skillDamageKnown && baseCalc.estDps > 0 && e.st && e.st.length) {
         const next = runCalc({ overrideKey: key, item: catalogToItem(e, false) });
         const pct = Math.round(((next.estDps - baseCalc.estDps) / baseCalc.estDps) * 100);
         if (pct !== 0) delta = `<div class="${pct > 0 ? "delta-up" : "delta-down"}">${pct > 0 ? "+" : ""}${pct}% DPS</div>`;
       }
       return `
-        <button type="button" class="pick-card" data-pidx="${idx}">
+        <button type="button" class="pick-card" data-pidx="${idx}" ${fits ? "" : "disabled"}>
           <div class="pick-thumb">${th}</div>
           <div class="pick-meta">
             <div class="pick-name sl-val r-${e.r || "satanic"}">${e.n}</div>
             <div class="pick-sub">${isRelic ? (e.tn || "Relic") : `${e.r || ""}${e.tier ? " • " + e.tier : ""}`}</div>
+            ${charmCandidates ? `<div class="pick-sub">${e.width}×${e.height}${fits ? "" : " · Choose another cell"}</div>` : ""}
+            ${itemRequirementInfo(e, fslot)}
             ${delta}
           </div>
         </button>
       `;
     }).join("");
 
-    if (!sliced.length) pickerGrid.textContent = "No compatible items found.";
+    if (!sliced.length) {
+      pickerGrid.textContent = fslot === "gloves" && pickerRarity === "runeword"
+        ? "No glove runewords are listed in the Season 10 recipe catalog."
+        : "No compatible items found.";
+    }
     pickerGrid.querySelectorAll(".pick-card").forEach(b => {
       b.addEventListener("click", () => {
-        state.gear[key] = catalogToItem(sliced[Number(b.dataset.pidx)], isRelic);
-        delete state.rolls[key];
-        delete state.stars[key];
-        delete state.sockets[key];
-        inspectedKey = key;
-        saveState();
-        pickerModal.classList.remove("open");
-        recalcAll();
-        renderItemsView();
+        const item = sliced[Number(b.dataset.pidx)];
+        const destination = placements ? placements.get(item) : key;
+        if (!destination) return;
+        equipPickerItem(key, destination, catalogToItem(item, isRelic));
       });
     });
   }
+
+  function equipPickerItem(key, destination, item, rolls, preserveEnhancements = false) {
+    delete state.gear[key];
+    for (const slot of new Set([key, destination])) {
+      delete state.rolls[slot];
+      if (!preserveEnhancements) {
+        delete state.stars[slot];
+        delete state.sockets[slot];
+      }
+    }
+    state.gear[destination] = item;
+    if (rolls) state.rolls[destination] = rolls;
+    inspectedKey = destination;
+    saveState();
+    pickerModal.classList.remove("open");
+    rareCharmModal.classList.remove("open");
+    recalcAll();
+    renderItemsView();
+  }
+
+  const rareCharmModal = document.getElementById("rare-charm-modal");
+  const rareCharmBaseSelect = document.getElementById("rare-charm-base");
+  const rareCharmAdd = document.getElementById("rare-charm-add");
+  const rareCharmRows = document.getElementById("rare-charm-affixes");
+  const rareCharmEquip = document.getElementById("rare-charm-equip");
+  const rareItemImplicit = document.getElementById("rare-item-implicit");
+  let rareCharmDraft = null;
+
+  function rareBasesForSlot(slot) {
+    if (slot === "charm") return RARE_CHARM_BASES;
+    const base = RARE_JEWELLERY_BASES[slot];
+    return base ? { [slot]: base } : null;
+  }
+
+  function rareCharmDestination(base) {
+    const key = pickerCtx.key;
+    if (pickerCtx.fslot !== "charm") return key;
+    const occupied = equippedCharms().filter(charm => charm.key !== key)
+      .reduce((mask, charm) => mask | charm.mask, 0n);
+    return findCharmPlacement(key, base, occupied);
+  }
+
+  function rareCharmItem() {
+    const base = rareCharmDraft.bases[rareCharmDraft.base];
+    const st = rareCharmDraft.affixes.map(({ sid, tier }) => {
+      const { label, tiers } = base.affixes[sid];
+      const [min1, max1] = tiers[tier];
+      return { sid, tier, min1, max1, label: `${label} (${tier})`, unit: sid.endsWith("_percent") ? "%" : "" };
+    });
+    if (base.implicit) st.push({ ...base.implicit, implicit: true });
+    const baseField = pickerCtx.fslot === "charm" ? "rareCharmBase" : "rareJewelleryBase";
+    return {
+      ...catalogToItem({ ...base, k: base.key, s: base.sprite, n: `Rare ${base.name}`, r: "rare", tier: "S", st }),
+      [baseField]: rareCharmDraft.base
+    };
+  }
+
+  function rareItemRolls() {
+    const { bases, base, affixes, implicitRoll } = rareCharmDraft;
+    const values = affixes.map(affix => affix.value);
+    if (bases[base].implicit) values.push(implicitRoll);
+    return values;
+  }
+
+  function updateRareCharmPreview() {
+    const base = rareCharmDraft.bases[rareCharmDraft.base];
+    const count = rareCharmDraft.affixes.length;
+    const dest = rareCharmDestination(base);
+    document.getElementById("rare-charm-count").textContent = `${count} / ${base.limit} affixes · Requires at least 2`;
+    rareCharmEquip.disabled = count < 2 || !dest;
+
+    const before = rareCharmDraft.before;
+    const after = runCalc({
+      overrideKey: pickerCtx.key,
+      item: rareCharmItem(),
+      rolls: rareItemRolls(),
+      preserveEnhancements: rareCharmDraft.keepEnhancements
+    });
+    const fields = [
+      ["estDps", `${after.skillName} DPS`], ["totalArmor", "Armor"],
+      ["estEhp", "Effective HP"], ["hp", "Life"], ["mana", "Mana"],
+      ["mf", "Magic Find"], ["dr", "Physical Damage Reduction"],
+      ["effFire", "Fire Res."], ["effCold", "Cold Res."], ["effLight", "Lightning Res."],
+      ["effArcane", "Arcane Res."], ["effPoison", "Poison Res."]
+    ];
+    document.getElementById("rare-charm-preview").innerHTML = `
+      <strong>Build preview</strong>
+      <div class="rare-charm-deltas">${fields.map(([key, label]) => {
+        if (key === "estDps" && !after.skillDamageKnown) return `<div>${label} <span class="muted">Unavailable</span></div>`;
+        const change = after[key] - before[key];
+        const color = change > 0 ? "delta-up" : change < 0 ? "delta-down" : "muted";
+        return `<div>${label} <span class="${color}" data-rare-preview="${key}">${change > 0 ? "+" : ""}${change.toLocaleString()}</span></div>`;
+      }).join("")}</div>
+      ${dest ? "" : '<div class="delta-down">This base needs more free space around the selected cell.</div>'}`;
+  }
+
+  function renderRareCharmEditor() {
+    const base = rareCharmDraft.bases[rareCharmDraft.base];
+    const affixes = rareCharmDraft.affixes;
+    const added = new Set(affixes.map(affix => affix.sid));
+    rareCharmBaseSelect.innerHTML = Object.entries(rareCharmDraft.bases).map(([id, choice]) =>
+      `<option value="${id}" ${id === rareCharmDraft.base ? "selected" : ""}>${choice.name}${choice.width ? ` (${choice.width}×${choice.height})` : ""}${rareCharmDestination(choice) ? "" : " · No space"}</option>`
+    ).join("");
+    rareItemImplicit.innerHTML = base.implicit ? `<label>${base.implicit.label} (${base.implicit.min1}–${base.implicit.max1})
+      <input class="pob-input" type="number" id="rare-item-base-roll" min="${base.implicit.min1}" max="${base.implicit.max1}" step="1" value="${rareCharmDraft.implicitRoll}">
+    </label>` : "";
+    rareCharmAdd.disabled = affixes.length >= base.limit;
+    rareCharmAdd.innerHTML = '<option value="">Select a mod…</option>' + Object.entries(base.affixes)
+      .filter(([sid]) => !added.has(sid))
+      .map(([sid, mod]) => `<option value="${sid}">${mod.label}</option>`).join("");
+
+    rareCharmRows.innerHTML = affixes.map(({ sid, tier, value }, i) => {
+      const mod = base.affixes[sid];
+      const [min, max] = mod.tiers[tier];
+      return `<div class="rare-charm-affix" data-rare-row="${i}">
+        <strong>${mod.label}</strong>
+        <label>Tier <select class="pob-select" data-rare-tier>${Object.entries(mod.tiers).map(([id, range]) =>
+          `<option value="${id}" ${id === tier ? "selected" : ""}>${id} (${range[0]}–${range[1]})</option>`
+        ).join("")}</select></label>
+        <label>Roll <input class="pob-input" type="number" data-rare-roll min="${min}" max="${max}" step="${Number.isInteger(min) && Number.isInteger(max) ? 1 : "any"}" value="${value}"></label>
+        <button type="button" class="pob-btn mini" data-rare-remove aria-label="Remove ${mod.label}">Remove</button>
+      </div>`;
+    }).join("");
+    updateRareCharmPreview();
+  }
+
+  function openRareCharmEditor() {
+    const bases = rareBasesForSlot(pickerCtx?.fslot);
+    if (!bases) return;
+    const key = pickerCtx.key;
+    const existing = state.gear[key];
+    const previousBase = existing?.rareCharmBase || existing?.rareJewelleryBase;
+    const base = bases[previousBase] ? previousBase : Object.keys(bases)[0];
+    const valid = bases[base];
+    const editing = previousBase === base;
+    const affixes = editing ? (existing.st || []).flatMap((stat, i) => {
+      const bounds = valid.affixes[stat.sid]?.tiers[stat.tier];
+      if (!bounds || stat.implicit) return [];
+      const [min, max] = bounds;
+      return [{ sid: stat.sid, tier: stat.tier, value: Math.min(max, Math.max(min, getRoll("", key, i, stat))) }];
+    }).slice(0, valid.limit) : [];
+    let implicitRoll;
+    if (valid.implicit) {
+      const { min1, max1 } = valid.implicit;
+      const index = editing ? existing.st?.findIndex(stat => stat.implicit) ?? -1 : -1;
+      implicitRoll = index >= 0
+        ? Math.min(max1, Math.max(min1, getRoll("", key, index, existing.st[index])))
+        : Math.round((min1 + max1) / 2);
+    }
+    rareCharmDraft = {
+      bases, base, affixes, implicitRoll, before: runCalc(),
+      keepEnhancements: editing && pickerCtx.fslot !== "charm"
+    };
+    const type = { charm: "Charm", amulet: "Amulet", ring: "Ring", belt: "Belt" }[pickerCtx.fslot];
+    document.getElementById("rare-charm-title").textContent = `Rare ${type}`;
+    rareCharmEquip.textContent = `Equip Rare ${type}`;
+    renderRareCharmEditor();
+    pickerModal.classList.remove("open");
+    rareCharmModal.classList.add("open");
+    rareCharmBaseSelect.focus();
+  }
+
+  function closeRareCharmEditor() {
+    rareCharmDraft = null;
+    rareCharmModal.classList.remove("open");
+    pickerModal.classList.add("open");
+    document.getElementById("picker-create-rare-charm").focus();
+  }
+
+  document.getElementById("picker-create-rare-charm").addEventListener("click", openRareCharmEditor);
+  document.getElementById("rare-charm-close").addEventListener("click", closeRareCharmEditor);
+  rareCharmModal.addEventListener("click", event => {
+    if (event.target === rareCharmModal) closeRareCharmEditor();
+  });
+  rareCharmBaseSelect.addEventListener("change", () => {
+    const base = rareCharmDraft.bases[rareCharmBaseSelect.value];
+    if (!base) return;
+    rareCharmDraft.base = rareCharmBaseSelect.value;
+    rareCharmDraft.affixes = rareCharmDraft.affixes.flatMap(affix => {
+      const bounds = base.affixes[affix.sid]?.tiers[affix.tier];
+      if (!bounds) return [];
+      return [{ ...affix, value: Math.min(bounds[1], Math.max(bounds[0], affix.value)) }];
+    }).slice(0, base.limit);
+    renderRareCharmEditor();
+  });
+  rareCharmAdd.addEventListener("change", () => {
+    const base = rareCharmDraft.bases[rareCharmDraft.base];
+    const sid = rareCharmAdd.value;
+    const mod = base.affixes[sid];
+    if (!mod || rareCharmDraft.affixes.length >= base.limit || rareCharmDraft.affixes.some(affix => affix.sid === sid)) return;
+    const tier = Object.keys(mod.tiers).at(-1);
+    const [min, max] = mod.tiers[tier];
+    const average = (min + max) / 2;
+    const value = Number.isInteger(min) && Number.isInteger(max) ? Math.round(average) : Number(average.toFixed(3));
+    rareCharmDraft.affixes.push({ sid, tier, value });
+    renderRareCharmEditor();
+  });
+  rareCharmRows.addEventListener("change", event => {
+    const row = event.target.closest("[data-rare-row]");
+    if (!row) return;
+    const affix = rareCharmDraft.affixes[Number(row.dataset.rareRow)];
+    if (event.target.matches("[data-rare-tier]")) {
+      affix.tier = event.target.value;
+      const [min, max] = rareCharmDraft.bases[rareCharmDraft.base].affixes[affix.sid].tiers[affix.tier];
+      affix.value = Math.min(max, Math.max(min, affix.value));
+      renderRareCharmEditor();
+    } else if (event.target.matches("[data-rare-roll]")) {
+      event.target.value = affix.value;
+    }
+  });
+  rareCharmRows.addEventListener("input", event => {
+    if (!event.target.matches("[data-rare-roll]")) return;
+    const row = event.target.closest("[data-rare-row]");
+    const affix = rareCharmDraft.affixes[Number(row.dataset.rareRow)];
+    const [min, max] = rareCharmDraft.bases[rareCharmDraft.base].affixes[affix.sid].tiers[affix.tier];
+    const number = event.target.valueAsNumber;
+    const value = Number.isFinite(number) ? number : min;
+    affix.value = Math.min(max, Math.max(min, event.target.step === "1" ? Math.round(value) : value));
+    updateRareCharmPreview();
+  });
+  rareCharmRows.addEventListener("click", event => {
+    if (!event.target.matches("[data-rare-remove]")) return;
+    rareCharmDraft.affixes.splice(Number(event.target.closest("[data-rare-row]").dataset.rareRow), 1);
+    renderRareCharmEditor();
+  });
+  rareItemImplicit.addEventListener("input", event => {
+    const { min1, max1 } = rareCharmDraft.bases[rareCharmDraft.base].implicit;
+    rareCharmDraft.implicitRoll = Math.min(max1, Math.max(min1, Math.round(event.target.valueAsNumber || min1)));
+    updateRareCharmPreview();
+  });
+  rareItemImplicit.addEventListener("change", event => { event.target.value = rareCharmDraft.implicitRoll; });
+  rareCharmEquip.addEventListener("click", () => {
+    if (rareCharmEquip.disabled) return;
+    const base = rareCharmDraft.bases[rareCharmDraft.base];
+    const dest = rareCharmDestination(base);
+    if (!dest) return;
+    const rolls = Object.fromEntries(rareItemRolls().entries());
+    equipPickerItem(pickerCtx.key, dest, rareCharmItem(), rolls, rareCharmDraft.keepEnhancements);
+    rareCharmDraft = null;
+  });
 
   // ==================== MAIN SKILL RESOLVER & CALC ENGINE ====================
   function getClassActiveSkills() {
@@ -1298,9 +1791,11 @@
     if (!cls || !cls.nodes) return [];
     const nonRoot = cls.nodes.filter(n => n.spec !== null && n.n);
     const actives = nonRoot.filter(n => {
-      const meta = (typeof SKILLS_META_BY_ID !== "undefined" && n.key) ? SKILLS_META_BY_ID[n.key] : null;
+      const meta = window.SkillScaling.metadata(n, cls.name);
       const type = (meta?.type || n.t || "").toLowerCase();
-      return type === "active" || type === "attack" || type === "spell" || (meta?.effects?.some(e => /damage/i.test(e.desc || "")));
+      return ["active", "attack", "spell"].includes(type)
+        && !meta?.tags?.includes("Buff")
+        && (!meta || meta.damageType?.length);
     });
     return actives.length ? actives : nonRoot;
   }
@@ -1317,7 +1812,8 @@
 
     const exists = list.some(n => String(n.i) === String(state.mainSkillKey));
     if (forceBest || !state.mainSkillKey || !exists) {
-      let best = list[0];
+      const cls = CLASS_TREES[state.classId];
+      let best = list.find(node => window.SkillScaling.directDamage(window.SkillScaling.metadata(node, cls.name), 1)) || list[0];
       let bestPts = state.skills[best.i] || 0;
       for (const n of list) {
         const p = state.skills[n.i] || 0;
@@ -1338,11 +1834,11 @@
     if (!cls || !cls.nodes) return null;
     const sk = cls.nodes.find(n => String(n.i) === String(state.mainSkillKey));
     if (!sk) return null;
-    const meta = (typeof SKILLS_META_BY_ID !== "undefined" && sk.key) ? SKILLS_META_BY_ID[sk.key] : null;
+    const meta = window.SkillScaling.metadata(sk, cls.name);
     const synergies = [];
     if (meta && Array.isArray(meta.synergy)) {
       for (const sy of meta.synergy) {
-        const refNode = cls.nodes.find(n => n.key === sy.skill);
+        const refNode = cls.nodes.find(n => window.SkillScaling.metadata(n, cls.name)?.id === sy.skill);
         const refMeta = SKILLS_META_BY_ID[sy.skill];
         const perLvl = Number(Array.isArray(sy.value) ? sy.value[0] : sy.value) || 0;
         const pts = refNode ? (state.skills[refNode.i] || 0) : 0;
@@ -1361,36 +1857,40 @@
     };
   }
 
-  function combatBuffs(equipped) {
+  function combatBuffs(equipped, overrideSwap) {
     const cls = CLASS_TREES[state.classId];
     const buffs = [];
-    const buildBuff = (id, meta, level, source) => {
-      if (!meta.tags?.includes("Buff") && !meta.tags?.includes("Aura") && meta.id !== "unholyForm") return;
-      const stats = meta.effects.flatMap(effect => {
-        const sid = BUFF_STATS[effect.desc.trim().toLowerCase()];
-        if (!sid || effect.mark !== "%") return [];
-        const value = Number(effect.startingValue) + (level - 1) * Number(effect.perLevelValue ?? 0);
+    const buildBuff = (id, meta, level, source, isPotion = false) => {
+      if (!isPotion && !meta.tags?.includes("Buff") && !meta.tags?.includes("Aura") && meta.id !== "unholyForm") return;
+      const stats = (meta.effects || []).flatMap(effect => {
+        const sid = (isPotion ? POTION_BUFF_STATS : BUFF_STATS)[effect.desc.trim().toLowerCase()];
+        if (!sid || (effect.mark !== "%" && !(isPotion && sid.endsWith("_flat")))) return [];
+        const value = Number(effect.startingValue) + (level - (isPotion ? 0 : 1)) * Number(effect.perLevelValue ?? 0);
         return Number.isFinite(value) ? [{ sid, value }] : [];
       });
       if (stats.length) buffs.push({ id, name: meta.display, source, stats });
     };
     for (const node of cls?.nodes || []) {
-      const meta = SKILLS_META_BY_ID[node.key];
+      const meta = window.SkillScaling.metadata(node, cls.name);
       const level = Number(state.skills[node.i]) || 0;
       if (meta && level > 0) buildBuff(`skill:${meta.id}`, meta, level, cls.name);
     }
+    const normalizeSkillName = name => name.toLowerCase().replace(/[´’]/g, "'");
     for (const { overrideKey, item } of equipped) {
+      const isPotion = overrideKey.startsWith("potion:");
       (item.st || []).forEach((stat, index) => {
         if (!stat.spell) return;
-        const roll = getRoll("", overrideKey, index, stat);
+        const roll = overrideKey === overrideSwap?.overrideKey
+          ? (overrideSwap.rolls?.[index] ?? (hasRange(stat) ? Math.round((stat.min1 + stat.max1) / 2) : stat.min1))
+          : getRoll("", overrideKey, index, stat);
         const grantsSkill = stat.sid === "grant_spell";
         const triggersSkill = stat.sid?.startsWith("chance_when_") || stat.sid === "chance_after_each_kill";
         if ((!grantsSkill && !triggersSkill) || !(roll > 0)) return;
         const meta = SKILLS_META_BY_ID[stat.spell] || Object.values(SKILLS_META_BY_ID)
-          .find(skill => skill.display.toLowerCase() === stat.spell.toLowerCase());
+          .find(skill => normalizeSkillName(skill.display) === normalizeSkillName(stat.spell));
         const procLevel = stat.min2 == null ? 0 : Math.round((stat.min2 + (stat.max2 ?? stat.min2)) / 2);
         const level = grantsSkill ? roll : procLevel;
-        if (meta && level > 0) buildBuff(`item:${overrideKey}:${item.k}:${meta.id}`, meta, level, item.name);
+        if (meta && level > 0) buildBuff(`item:${overrideKey}:${item.k}:${meta.id}`, meta, level, item.name, isPotion);
       });
     }
     return buffs;
@@ -1417,7 +1917,7 @@
     }
   }
 
-  function runCalc(overrideSwap = null) {
+  function runCalc(overrideSwap = null, previewIncarnation = null) {
     const equipped = [];
     for (const [k] of SLOT_KEYS) {
       const key = `slot:${k}`;
@@ -1435,9 +1935,15 @@
 
     const buffItems = equipped.map(entry => entry.overrideKey === overrideSwap?.overrideKey
       ? { ...entry, item: overrideSwap.item } : entry);
-    const buffs = combatBuffs(buffItems);
-    if (!overrideSwap) renderCombatBuffs(buffs);
+    POTION_POS.forEach((_, i) => {
+      const overrideKey = `potion:${i}`;
+      const item = overrideSwap?.overrideKey === overrideKey ? overrideSwap.item : state.gear[overrideKey];
+      if (item) buffItems.push({ overrideKey, item });
+    });
+    const buffs = combatBuffs(buffItems, overrideSwap);
+    if (!overrideSwap && previewIncarnation === null) renderCombatBuffs(buffs);
     return window.PoBEngine.compute({
+      incarnation: getIncarnationBonuses(previewIncarnation ?? state.incarnation),
       stageId: state.level >= 90 ? "gear-5" : (state.level >= 40 ? "gear-3" : "gear-1"),
       equipped,
       relics,
@@ -1456,6 +1962,8 @@
   }
 
   function recalcAll() {
+    treeCalcBaseline = null;
+    clearTreeHover();
     const spent = ATTRIBUTES.reduce((sum, attr) => sum + (state.attributes[attr] || 0), 0);
     document.getElementById("attribute-points-left").textContent = `${ATTRIBUTE_BUDGET - spent} / ${ATTRIBUTE_BUDGET} points left`;
     document.querySelectorAll("[data-attribute]").forEach(input => {
@@ -1464,6 +1972,14 @@
       input.max = ATTRIBUTE_BUDGET - spent + current;
     });
     const t = runCalc();
+    if (activeView === "view-items") {
+      const inspected = state.gear[inspectedKey];
+      const requirements = document.querySelector("#pob-item-inspector .item-requirements");
+      if (requirements && inspected) {
+        const slot = inspectedKey.startsWith("slot:") ? inspectedKey.slice(5) : inspectedKey;
+        requirements.outerHTML = itemRequirementInfo(inspected, slot);
+      }
+    }
     const spentSk = Object.values(state.skills).reduce((a, b) => a + b, 0);
     document.getElementById("top-skill-pts").textContent = `Skills: ${spentSk} / ${Math.min(100, state.level)}`;
     document.getElementById("top-inc-pts").textContent = `Inc: ${(state.incarnation || []).length}`;
@@ -1471,8 +1987,8 @@
     const resCls = v => v >= t.resCap ? "c-ok" : "c-bad";
     document.getElementById("sidebar-stats").innerHTML = `
       <div class="sf-row"><span class="sf-lbl">Skill (${t.skillDmgType}):</span><span class="sf-val" style="color:#fde68a">Lv ${t.skillEffLvl}</span></div>
-      <div class="sf-row"><span class="sf-lbl">Average Hit:</span><span class="sf-val">${fmtCompact(t.avgHit)}</span></div>
-      <div class="sf-row"><span class="sf-lbl">Skill DPS:</span><span class="sf-val c-gold">${fmtCompact(t.estDps)}</span></div>
+      <div class="sf-row"><span class="sf-lbl">Average Hit:</span><span class="sf-val">${t.skillDamageKnown ? fmtCompact(t.avgHit) : "Unavailable"}</span></div>
+      <div class="sf-row"><span class="sf-lbl">Skill DPS:</span><span class="sf-val c-gold">${t.skillDamageKnown ? fmtCompact(t.estDps) : "Unavailable"}</span></div>
       <div class="sf-row"><span class="sf-lbl">Attack / Cast Rate:</span><span class="sf-val">${t.aps}/s</span></div>
       <div class="sf-row"><span class="sf-lbl">Target Enemy:</span><span class="sf-val muted">${t.enemyLabel}</span></div>
       <div class="sf-row"><span class="sf-lbl">Crit Chance:</span><span class="sf-val">${t.crit}% (${t.critDmg}%)</span></div>
@@ -1514,9 +2030,9 @@
     const allBoxes = [
       { title: `Skill Hit Damage — ${t.skillName}`, cls: "c-off", rows: [
         ["Main Skill (Effective Lv)", `${t.skillName} (Lv ${t.skillEffLvl})`, false, ["all_skills_flat", "all_skills_flat_class", "physical_skills_flat"], t.skillSources],
-        ["Skill Multiplier / Synergy", `${t.skillMultPct}% / +${t.synergyBonusPct}%`, false, [], t.skillSources],
-        ["Average Hit Damage", fmtCompact(t.avgHit), false, ["attack_dmg_base", "enhanced_dmg_percent", "attack_dmg_percent", "additive_physical_dmg_flat", "combat_damage_percent", "cond_bonus"], t.skillSources],
-        ["Estimated Skill DPS", fmtCompact(t.estDps), false, ["attack_dmg_base", "enhanced_dmg_percent", "attack_dmg_percent", "additive_physical_dmg_flat", "combat_damage_percent", "cond_bonus"], t.skillSources],
+        ["Skill Multiplier / Synergy", t.skillDamageKnown ? `${t.skillMultPct}% / +${t.synergyBonusPct}%` : "Unavailable", false, [], t.skillSources],
+        ["Average Hit Damage", t.skillDamageKnown ? fmtCompact(t.avgHit) : "Unavailable", false, ["attack_dmg_base", "enhanced_dmg_percent", "attack_dmg_percent", "additive_physical_dmg_flat", "combat_damage_percent", "cond_bonus"], t.skillSources],
+        ["Estimated Skill DPS", t.skillDamageKnown ? fmtCompact(t.estDps) : "Unavailable", false, ["attack_dmg_base", "enhanced_dmg_percent", "attack_dmg_percent", "additive_physical_dmg_flat", "combat_damage_percent", "cond_bonus"], t.skillSources],
         ["Enhanced Damage %", `+${t.ed}%`, t.ed === 0, ["enhanced_dmg_percent", "physical_dmg_percent", "physical_skill_dmg_percent"]],
         ["Attack Damage %", `+${t.attackDmgPct}%`, t.attackDmgPct === 0, ["attack_dmg_percent"]],
         ["Additive Physical", r("additive_physical_dmg_flat"), r("additive_physical_dmg_flat") === 0, ["additive_physical_dmg_flat"]],
@@ -1630,11 +2146,11 @@
     const q = (document.getElementById("codex-search").value || "").trim().toLowerCase();
 
     if (activeCodexTab === "cx-rw") {
-      const list = FULL_RUNEWORDS.filter(rw => !q || `${rw.name} ${rw.runes.join(" ")} ${rw.bases.join(" ")}`.toLowerCase().includes(q));
+      const list = FULL_RUNEWORDS.filter(rw => !q || `${rw.name} ${rw.runes.join(" ")} ${RUNEWORD_SPRITES[rw.id]?.map(rune => rune.name).join(" ") || ""} ${rw.bases.join(" ")}`.toLowerCase().includes(q));
       body.innerHTML = list.map(rw => `
         <div class="cx-card">
           <div class="cx-head"><span class="cx-title" style="color:#fb923c">${rw.name}</span><span class="cx-sub" style="margin-left:auto">${rw.sockets}s • Lv ${rw.lvl ?? "?"}</span></div>
-          <div>${rw.runes.map(x => `<code>${x}</code>`).join(" ")}</div>
+          <div>${renderRuneSequence(rw.id, true) || rw.runes.map(x => `<code>${x}</code>`).join(" ")}</div>
           <div class="cx-sub">Bases: ${rw.bases.join(", ")}</div>
         </div>
       `).join("");
@@ -1785,6 +2301,7 @@
 
   // View Switching
   function switchView(viewId) {
+    clearTreeHover();
     activeView = viewId;
     document.querySelectorAll(".nav-tab").forEach(b => b.classList.toggle("active", b.dataset.view === viewId));
     document.querySelectorAll(".ws-view").forEach(v => v.classList.toggle("active", v.id === viewId));
@@ -2033,7 +2550,7 @@
         }
         if (Array.isArray(arr[4])) {
           for (const [sl, tk] of arr[4]) {
-            const f = FULL_CATALOG.find(c => c.k === tk);
+            const f = EQUIPMENT_CATALOG.find(c => c.k === tk);
             if (f) state.gear[`slot:${sl}`] = catalogToItem(f, false);
           }
         }
@@ -2063,12 +2580,12 @@
         } else {
           const r = await fetch("https://api.github.com/repos/andreoluiz/hero_siege_building/releases/latest");
           if (r.status === 404) {
-            res = { ok: true, current: "1.4.0", latest: "1.4.0", hasUpdate: false, noReleaseYet: true };
+            res = { ok: true, current: "1.4.1", latest: "1.4.1", hasUpdate: false, noReleaseYet: true };
           } else {
             const rel = await r.json();
-            const latest = String(rel.tag_name || "1.4.0").replace(/^v/i, "");
+            const latest = String(rel.tag_name || "1.4.1").replace(/^v/i, "");
             const exe = (rel.assets || []).find(a => /\.exe$/i.test(a.name));
-            res = { ok: true, current: "1.4.0", latest, hasUpdate: latest !== "1.4.0", releaseUrl: rel.html_url, downloadUrl: exe?.browser_download_url, filename: exe?.name };
+            res = { ok: true, current: "1.4.1", latest, hasUpdate: latest !== "1.4.1", releaseUrl: rel.html_url, downloadUrl: exe?.browser_download_url, filename: exe?.name };
           }
         }
 

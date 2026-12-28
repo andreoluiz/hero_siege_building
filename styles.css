@@ -715,104 +715,93 @@ html, body {
 .hst-syn-row span:first-child { color: #d6c5a3; }
 .hst-syn-row span:last-child { color: #818cf8; font-weight: 700; }
 
-/* Pentagrama Invertido Real (Print 2 — MEAT BOMB) */
-.pentagram-modal-box {
-  max-width: 620px;
-  background: radial-gradient(circle at center, #2d1213 0%, #19090b 100%);
-  border: 3px solid #592528;
-  outline: 2px solid #240c0e;
+/* Skill and sub-skill scaling */
+.skill-effect-table { width: 100%; border-collapse: collapse; font-size: 11px; margin: 8px 0; }
+.skill-effect-table th, .skill-effect-table td { padding: 5px; border-bottom: 1px solid #3a3841; }
+.skill-effect-table th { text-align: left; font-weight: 600; }
+.skill-effect-table td { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.skill-effect-table thead { color: #b6bfca; }
+.skill-effect-table tbody td:last-child { color: #98e2d5; }
+
+.modal-box.pentagram-modal-box {
+  max-width: 900px;
+  max-height: 90vh;
+  overflow-y: auto;
+  background: #171a22;
+  border-color: #4a5962;
 }
 .pentagram-modal-head {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  text-align: center;
+  gap: 12px;
+  border-bottom: 1px solid #343d49;
+  padding-bottom: 10px;
 }
-.pentagram-modal-head > div { flex: 1; }
-.pentagram-modal-head h2 {
-  font-size: 17px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #f3e5d0;
-}
+.pentagram-modal-head h2 { margin: 0; color: #f0e4c9; font-size: 19px; }
+.pentagram-modal-head p { margin: 4px 0 0; }
+.pentagram-content { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(230px, 1fr); gap: 12px; }
 .pentagram-board {
   position: relative;
-  width: 100%;
-  height: 440px;
-  margin: 4px auto;
+  height: clamp(320px, 57vh, 480px);
+  isolation: isolate;
+  border: 1px solid #343d49;
+  border-radius: 6px;
+  background:
+    radial-gradient(circle, #42526090 1px, transparent 1.5px) 0 0 / 24px 24px,
+    radial-gradient(ellipse at 50% 54%, #223641, #131720 72%);
 }
-.pentagram-svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-.pentagram-svg line {
-  stroke: #7e4b7c;
-  stroke-width: 2.2;
-}
-.pentagram-svg line.lit {
-  stroke: #e879f9;
-  stroke-width: 3;
-  filter: drop-shadow(0 0 5px rgba(232, 121, 249, 0.7));
-}
-.pentagram-nodes { position: absolute; inset: 0; }
+.pentagram-svg, .pentagram-nodes { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pentagram-svg { pointer-events: none; }
+.pentagram-svg line { stroke: #687e89; stroke-width: 1.6; stroke-linecap: round; }
+.pentagram-svg line.lit { stroke: #7fe2d1; stroke-width: 2.6; }
 .pg-node {
   position: absolute;
   transform: translate(-50%, -50%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-}
-.pg-btn {
-  width: 36px; height: 36px;
-  border-radius: 50%;
-  background: #140b0e;
-  border: 2px solid #4c3340;
-  cursor: pointer;
+  display: grid;
+  place-items: center;
   padding: 0;
-  display: flex; align-items: center; justify-content: center;
-  opacity: 0.58;
-  transition: all 0.14s;
-  overflow: hidden;
+  cursor: pointer;
+  background: #171d26;
 }
-.pg-btn.big { width: 48px; height: 48px; border-width: 2.5px; }
-.pg-btn:hover { opacity: 1; border-color: var(--gold); transform: scale(1.1); z-index: 6; }
-.pg-btn.lit { opacity: 1; border-color: #e879f9; box-shadow: 0 0 12px rgba(232, 121, 249, 0.55); }
-.pg-btn.maxed { opacity: 1; border-color: #fbbf24; box-shadow: 0 0 14px rgba(251, 191, 36, 0.65); }
-.pg-sprite { width: 100%; height: 100%; background-repeat: no-repeat; image-rendering: pixelated; }
-.pg-cnt { font-family: Consolas, monospace; font-size: 10.5px; font-weight: 800; color: #b7a9c2; background: rgba(10,6,10,0.8); padding: 0 4px; border-radius: 3px; }
-.pg-node.lit .pg-cnt { color: #fde68a; }
-
-.pg-center-skill {
+.pg-btn { width: 34px; height: 34px; border-radius: 50%; border: 2px solid #70808b; }
+.pg-btn.big { width: 44px; height: 44px; border-color: #a38a5e; }
+.pg-btn.lit { border-color: #7fe2d1; box-shadow: 0 0 9px #7fe2d144; }
+.pg-btn.maxed { border-color: #eac379; }
+.pg-btn.inspected, .pg-node:focus-visible { outline: 2px solid #f0dbad; outline-offset: 3px; z-index: 2; }
+.pg-sprite { width: 100%; height: 100%; display: block; border-radius: inherit; background-repeat: no-repeat; image-rendering: pixelated; }
+.pg-btn .pg-sprite { opacity: .76; }
+.pg-btn.lit .pg-sprite, .pg-btn.maxed .pg-sprite, .pg-btn.inspected .pg-sprite { opacity: 1; }
+.pg-cnt, .pg-center-lbl {
   position: absolute;
+  top: calc(100% + 3px);
   left: 50%;
-  top: 86%;
-  transform: translate(-50%, -50%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  border-radius: 3px;
+  padding: 0 4px;
+  color: #efede3;
+  background: #141922;
+  font-size: 10px;
 }
-.pg-center-box {
-  width: 54px; height: 54px;
-  border: 2px solid #b91c1c;
-  border-radius: 6px;
-  background: #160a0d;
-  box-shadow: 0 0 16px rgba(220, 38, 38, 0.5);
-  overflow: hidden;
-  display: flex; align-items: center; justify-content: center;
-}
-.pg-center-lbl { font-size: 11px; font-weight: 800; color: #f3d286; letter-spacing: 0.06em; text-transform: uppercase; }
+.pg-btn.lit .pg-cnt { color: #7fe2d1; }
+.pg-center-box { width: 48px; height: 48px; border: 2px solid #d3aa67; border-radius: 8px; }
+.pg-center-lbl { color: #f0dbad; }
+.pg-details { border: 1px solid #343d49; border-radius: 6px; padding: 14px; background: #1d232c; }
+.pg-details h3 { margin: 0 0 8px; color: #f0dbad; }
+.pg-details p { font-size: 12px; line-height: 1.5; margin: 6px 0; }
 .pentagram-footer {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-top: 1px solid #343d49;
   padding-top: 8px;
   font-size: 12px;
+}
+@media (max-width: 680px) {
+  .pentagram-content { grid-template-columns: 1fr; }
+  .pg-btn { width: 29px; height: 29px; }
+  .pg-btn.big { width: 38px; height: 38px; }
 }
 
 /* ==================== VIEW 5: CODEX ==================== */
@@ -1052,3 +1041,31 @@ code { background: #241926; color: var(--gold); padding: 1px 5px; border-radius:
 
 .attribute-inputs { display: flex; flex-wrap: wrap; gap: 12px; }
 .attribute-inputs input { width: 6em; margin-left: 0.5em; }
+
+.tree-impact { margin-top: 8px; padding-top: 6px; border-top: 1px solid #45334b; }
+#tree-hover-tip { max-width: 320px; }
+
+.pd-item-name { overflow: hidden; padding: 2px; font-size: 10px; line-height: 1.05; }
+.pick-card:disabled { opacity: 0.58; cursor: not-allowed; }
+.tree-skill-impact { margin: 4px 0; }
+.tree-skill-impact > span { margin-left: 6px; }
+
+.rare-charm-editor { display: grid; gap: 12px; padding: 14px; overflow: auto; }
+.rare-charm-editor label { display: flex; align-items: center; gap: 8px; }
+.rare-charm-affix { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 7px 0; }
+.rare-charm-affix strong { flex: 1 0 145px; }
+.rare-charm-affix input { width: 80px; }
+.rare-charm-deltas { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 6px; }
+#rare-charm-equip { justify-self: start; }
+.pd-slot.r-rare { border-color: rgba(250, 204, 21, 0.65); }
+.pd-slot.r-unholy { border-color: rgba(192, 132, 252, 0.65); }
+.sl-val.r-unholy { color: #c084fc; }
+
+.runeword-icons { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 3px; }
+.runeword-rune { display: inline-flex; align-items: center; gap: 3px; }
+.runeword-icons .runeword-rune img { width: 20px; height: 20px; object-fit: contain; }
+.pick-thumb .runeword-icons .runeword-rune img,
+.pd-slot .runeword-icons .runeword-rune img { width: 13px; height: 13px; }
+
+.item-requirements { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 11px; color: var(--muted); }
+.item-level-warning { color: #fbbf24; }

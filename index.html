@@ -33,7 +33,7 @@
     <div class="home-bottom-left">
       <div class="side-update-row">
         <button type="button" id="home-check-update" class="pob-btn mini" style="flex:1;">🔄 Check Update</button>
-        <span id="home-version-lbl" class="muted" style="font-size:10.5px;">v1.4.0</span>
+        <span id="home-version-lbl" class="muted" style="font-size:10.5px;">v1.4.1</span>
       </div>
       <div id="home-update-msg" class="update-msg"></div>
     </div>
@@ -100,7 +100,7 @@
       <div class="side-update-box">
         <div class="side-update-row">
           <button type="button" id="btn-check-update" class="pob-btn mini" style="flex:1;">🔄 Check Update</button>
-          <span id="app-version-lbl" class="muted" style="font-size:10.5px;">v1.4.0</span>
+          <span id="app-version-lbl" class="muted" style="font-size:10.5px;">v1.4.1</span>
         </div>
         <div id="update-status-msg" class="update-msg"></div>
       </div>
@@ -295,6 +295,7 @@
       </div>
       <div class="modal-bar">
         <input type="text" id="picker-search" class="pob-input" style="flex:1;" placeholder="Search item name..." />
+        <button type="button" id="picker-create-rare-charm" class="pob-btn gold" hidden>Create Rare Charm</button>
         <button type="button" id="picker-clear-slot" class="pob-btn danger">Clear Slot</button>
       </div>
       <div class="rarity-bar" id="picker-rarities">
@@ -302,6 +303,7 @@
         <button type="button" class="pob-btn mini" data-r="satanic">Satanic</button>
         <button type="button" class="pob-btn mini" data-r="heroic">Heroic</button>
         <button type="button" class="pob-btn mini" data-r="angelic">Angelic</button>
+        <button type="button" class="pob-btn mini" data-r="unholy">Unholy</button>
         <button type="button" class="pob-btn mini" data-r="runeword">Runeword</button>
         <button type="button" class="pob-btn mini" data-r="set">Set</button>
       </div>
@@ -309,19 +311,41 @@
     </div>
   </div>
 
-  <!-- MODAL: SUB-SKILL PENTAGRAMA VISUAL REAL (PRINT 2) -->
+  <div id="rare-charm-modal" class="modal-backdrop">
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="rare-charm-title">
+      <div class="modal-head">
+        <h3 id="rare-charm-title">Rare Charm</h3>
+        <button type="button" id="rare-charm-close" class="pob-btn mini" aria-label="Back to charm selector">✕</button>
+      </div>
+      <div class="rare-charm-editor">
+        <label>Base <select id="rare-charm-base" class="pob-select"></select></label>
+        <div id="rare-item-implicit"></div>
+        <label>Add affix <select id="rare-charm-add" class="pob-select"></select></label>
+        <div id="rare-charm-count" class="muted"></div>
+        <div id="rare-charm-affixes"></div>
+        <div id="rare-charm-preview" aria-live="polite"></div>
+        <p class="muted">S-tier bases with observed B, A and S rolls from Season 9 samples.</p>
+        <button type="button" id="rare-charm-equip" class="pob-btn gold" disabled>Equip Rare Charm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sub-skill tree -->
   <div id="subskill-modal" class="modal-backdrop">
-    <div class="modal-box pentagram-modal-box">
+    <div class="modal-box pentagram-modal-box" role="dialog" aria-modal="true" aria-labelledby="subskill-title">
       <div class="pentagram-modal-head">
         <div>
           <h2 id="subskill-title">SUB-SKILL TREE</h2>
-          <p class="muted" style="font-size:11.5px;">Specialize, boost and change how this skill works</p>
+          <p class="muted">Sub-skill tree</p>
         </div>
-        <button type="button" id="subskill-close" class="pob-btn mini">✕</button>
+        <button type="button" id="subskill-close" class="pob-btn mini" aria-label="Close sub-skill tree">✕</button>
       </div>
-      <div class="pentagram-board" id="pentagram-board">
-        <svg id="pentagram-svg" class="pentagram-svg"></svg>
-        <div id="pentagram-nodes" class="pentagram-nodes"></div>
+      <div class="pentagram-content">
+        <div class="pentagram-board" id="pentagram-board">
+          <svg id="pentagram-svg" class="pentagram-svg" aria-hidden="true"></svg>
+          <div id="pentagram-nodes" class="pentagram-nodes"></div>
+        </div>
+        <aside class="pg-details" id="pentagram-details"></aside>
       </div>
       <div class="pentagram-footer">
         <span id="pentagram-spent" class="muted">0 / 20 points in sub-tree</span>
@@ -383,11 +407,21 @@
   <!-- DATABASES -->
   <script src="data/classes_db.js"></script>
   <script src="data/skills_meta_db.js"></script>
+  <script src="data/skill_scaling.js"></script>
   <script src="data/trees_db.js"></script>
   <script src="data/catalog_db.js"></script>
+  <script src="data/item_weapon_details.js"></script>
+  <script src="data/amulets_db.js"></script>
+  <script src="data/rings_db.js"></script>
+  <script src="data/potions_db.js"></script>
   <script src="data/items_db.js"></script>
+  <script src="data/charms_db.js"></script>
+  <script src="data/rare_charms_db.js"></script>
+  <script src="data/rare_jewellery_db.js"></script>
   <script src="data/sprites_map.js"></script>
   <script src="data/runewords_db.js"></script>
+  <script src="data/runeword_sprites.js"></script>
+  <script src="data/boot_runeword_stats.js"></script>
   <script src="data/keys_db.js"></script>
   <script src="data/codex_extra_db.js"></script>
   <script src="data/filters.js"></script>
