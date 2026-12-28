@@ -310,12 +310,34 @@
   }
 
 
+  // ==================== I18N & PREFERENCES HELPER ====================
+  const T = (key, vars) => (window.HS_I18N ? window.HS_I18N.t(key, vars) : key);
+
   // ==================== STATE & BUILD LIBRARY ====================
+  // Conjuntos de equipamento: guardam peças, rolls, estrelas, sockets e augments.
+  // Classe, skills, subskills e árvores (Incarnation/Ether) são compartilhadas na build!
   const SETUP_KEYS = [
-    "level", "diffPenalty", "mainSkillKey", "attributes", "config",
-    "skills", "subskills", "incarnation", "ether",
     "gear", "rolls", "stars", "sockets", "augments", "augment", "augmentLevel"
   ];
+
+  function createDefaultEncounterProfiles(cfg = {}, diffPenalty = -50, skillHits = {}) {
+    const baseCfg = {
+      activeBuffs: Object.assign({}, cfg.activeBuffs || {}),
+      enemyBleeding: Boolean(cfg.enemyBleeding),
+      enemyStunned: Boolean(cfg.enemyStunned),
+      enemyFrozen: Boolean(cfg.enemyFrozen),
+      enemyFrostbitten: Boolean(cfg.enemyFrostbitten),
+      enemyPoisoned: Boolean(cfg.enemyPoisoned),
+      enemyBurning: Boolean(cfg.enemyBurning),
+      enemyArmorBreak: Boolean(cfg.enemyArmorBreak),
+      crushingBlowStacks: Number.isFinite(Number(cfg.crushingBlowStacks)) ? Number(cfg.crushingBlowStacks) : 5
+    };
+    return [
+      { id: "enc_farm", name: "Farm", diffPenalty, enemyType: "normal", enemyOverrides: {}, ...baseCfg, skillHits: Object.assign({}, skillHits) },
+      { id: "enc_boss", name: "Chefe", diffPenalty, enemyType: "boss", enemyOverrides: {}, ...baseCfg, skillHits: Object.assign({}, skillHits) },
+      { id: "enc_uber", name: "Uber", diffPenalty: -75, enemyType: "uber", enemyOverrides: {}, ...baseCfg, skillHits: Object.assign({}, skillHits) }
+    ];
+  }
 
   function extractSetupData(src) {
     const out = {};
@@ -356,9 +378,11 @@
       level: 100,
       diffPenalty: -50,
       mainSkillKey: "",
+      skillHits: {}, // { [skillId]: number }
       attributes: {},
       config: {
         enemyType: "boss",
+        enemyOverrides: {},
         activeBuffs: {},
         enemyFrostbitten: false,
         enemyBleeding: false,
@@ -366,7 +390,8 @@
         enemyFrozen: false,
         enemyPoisoned: false,
         enemyBurning: false,
-        enemyArmorBreak: false
+        enemyArmorBreak: false,
+        crushingBlowStacks: 5
       },
       skills: {}, // { skillId: pts }
       subskills: {}, // { "skillId:subIdx": pts }
@@ -380,14 +405,17 @@
       augment: null,
       augmentLevel: 7
     };
+    base.activeEncounterId = "enc_boss";
+    base.encounterProfiles = createDefaultEncounterProfiles(base.config, base.diffPenalty, base.skillHits);
     base.activeSetupId = "setup_1";
-    base.setups = [{ id: "setup_1", name: "Setup 1", data: extractSetupData(base) }];
+    base.setups = [{ id: "setup_1", name: "Atual", data: extractSetupData(base) }];
     return base;
   }
 
   function hydrateSetupFields(raw) {
     const def = defaultState();
     const merged = Object.assign({}, def, raw || {});
+    merged.skillHits = Object.assign({}, raw?.skillHits || {});
     merged.augments = Object.assign({}, raw?.augments || {});
     if (raw?.augment && !Object.keys(merged.augments).length) {
       merged.augments["slot:weapon"] = { augment: raw.augment, level: Math.max(1, Math.min(7, Number(raw.augmentLevel) || 7)) };
@@ -397,8 +425,10 @@
       merged.gear = { ...merged.gear, "slot:boots": { ...boots, st: BOOT_RUNEWORD_STATS[boots.k] } };
     }
     merged.config = Object.assign({}, def.config, raw?.config || {});
+    merged.config.enemyOverrides = Object.assign({}, raw?.config?.enemyOverrides || {});
     if (raw?.config?.enemyFrostbitten === undefined) merged.config.enemyFrostbitten = !!raw?.config?.enemyFrozen;
     if (raw?.config?.activeBuffs === undefined && raw?.config?.unholyForm) merged.config.activeBuffs = { "skill:unholyForm": true };
+    if (merged.config.crushingBlowStacks === undefined) merged.config.crushingBlowStacks = 5;
     const previous = merged.level >= 90 ? { strength: 400 } : merged.level >= 40
       ? { strength: 200, vitality: 200 } : { strength: 55, vitality: 25 };
     const source = raw?.attributes || previous;
@@ -415,10 +445,20 @@
     const def = defaultState();
     if (!raw || !raw.classId) return def;
     const merged = hydrateSetupFields(raw);
+    if (Array.isArray(raw.encounterProfiles) && raw.encounterProfiles.length) {
+      merged.encounterProfiles = JSON.parse(JSON.stringify(raw.encounterProfiles));
+      merged.activeEncounterId = merged.encounterProfiles.some(p => p.id === raw.activeEncounterId)
+        ? raw.activeEncounterId
+        : merged.encounterProfiles[0].id;
+    } else {
+      merged.encounterProfiles = createDefaultEncounterProfiles(merged.config, merged.diffPenalty, merged.skillHits);
+      const match = merged.encounterProfiles.find(p => p.enemyType === merged.config.enemyType) || merged.encounterProfiles[1];
+      merged.activeEncounterId = match.id;
+    }
     if (Array.isArray(raw.setups) && raw.setups.length) {
       merged.setups = raw.setups.map((s, idx) => ({
         id: s?.id || `setup_${idx + 1}`,
-        name: (s?.name || `Setup ${idx + 1}`).trim() || `Setup ${idx + 1}`,
+        name: (s?.name || `Conjunto ${idx + 1}`).trim() || `Conjunto ${idx + 1}`,
         data: extractSetupData(hydrateSetupFields(s?.data || raw))
       }));
       const active = merged.setups.find(s => s.id === raw.activeSetupId) || merged.setups[0];
@@ -426,7 +466,7 @@
       applySetupData(merged, active.data);
     } else {
       merged.activeSetupId = "setup_1";
-      merged.setups = [{ id: "setup_1", name: "Setup 1", data: extractSetupData(merged) }];
+      merged.setups = [{ id: "setup_1", name: "Atual", data: extractSetupData(merged) }];
     }
     return merged;
   }
@@ -478,6 +518,7 @@
       saveTimer = null;
     }
     syncActiveSetupSnapshot();
+    syncActiveEncounterSnapshot();
     if (!currentBuildId) return;
     const idx = buildsLibrary.findIndex(b => b.id === currentBuildId);
     if (idx !== -1) {
@@ -604,6 +645,9 @@
   }
 
   function openBuildInEditor(buildObj) {
+    gearUndoStack = [];
+    gearRedoStack = [];
+    stagedBatch = {};
     if (buildObj) {
       currentBuildId = buildObj.id;
       state = hydrateState(JSON.parse(JSON.stringify(buildObj.data)));
@@ -960,7 +1004,12 @@
     const vMinX = -cam.x / cam.zoom - 60, vMaxX = (rect.width - cam.x) / cam.zoom + 60;
     const vMinY = -cam.y / cam.zoom - 60, vMaxY = (rect.height - cam.y) / cam.zoom + 60;
 
+    const isLight = window.HS_I18N?.getTheme() === "light";
     treeCtx.clearRect(0, 0, rect.width, rect.height);
+    if (isLight) {
+      treeCtx.fillStyle = "#ebe6d9";
+      treeCtx.fillRect(0, 0, rect.width, rect.height);
+    }
     treeCtx.save();
     treeCtx.translate(cam.x, cam.y);
     treeCtx.scale(cam.zoom, cam.zoom);
@@ -974,7 +1023,9 @@
       treeCtx.beginPath();
       treeCtx.moveTo(a.x, a.y);
       treeCtx.lineTo(b.x, b.y);
-      treeCtx.strokeStyle = both ? "#ef4444" : ((alloc.has(aId) || alloc.has(bId)) ? "#7c2d12" : "#291f32");
+      treeCtx.strokeStyle = both
+        ? (isLight ? "#dc2626" : "#ef4444")
+        : ((alloc.has(aId) || alloc.has(bId)) ? (isLight ? "#b45309" : "#7c2d12") : (isLight ? "#c4b8a1" : "#291f32"));
       treeCtx.lineWidth = both ? 6 : 2.5;
       treeCtx.stroke();
     }
@@ -987,7 +1038,7 @@
         if (index === 0) treeCtx.moveTo(node.x, node.y);
         else treeCtx.lineTo(node.x, node.y);
       });
-      treeCtx.strokeStyle = "#38bdf8";
+      treeCtx.strokeStyle = isLight ? "#0284c7" : "#38bdf8";
       treeCtx.lineWidth = 6;
       treeCtx.stroke();
     }
@@ -998,14 +1049,16 @@
       const r = nodeR(n);
       const isAlloc = alloc.has(n.i);
       const isHover = hoveredTreeNode && hoveredTreeNode.i === n.i;
-      const previewColor = preview?.changed.has(n.i) ? (preview.removing ? "#fb7185" : "#38bdf8") : null;
+      const previewColor = preview?.changed.has(n.i) ? (preview.removing ? "#e11d48" : (isLight ? "#0284c7" : "#38bdf8")) : null;
       if (n._search === undefined) n._search = `${n.n || ""} ${(n.e || []).join(" ")}`.toLowerCase();
       const isMatch = treeSearch && n._search.includes(treeSearch);
       const isBig = r >= 22;
 
       treeCtx.beginPath();
       treeCtx.arc(n.x, n.y, r, 0, Math.PI * 2);
-      treeCtx.fillStyle = isAlloc ? "#2b0d14" : "#120d16";
+      treeCtx.fillStyle = isLight
+        ? (isAlloc ? "#fee2e2" : "#faf7f0")
+        : (isAlloc ? "#2b0d14" : "#120d16");
       treeCtx.fill();
 
       const ar = hasImg && n.s ? tree.atlas[n.s] : null;
@@ -1014,7 +1067,7 @@
         treeCtx.beginPath();
         treeCtx.arc(n.x, n.y, r - 1.5, 0, Math.PI * 2);
         treeCtx.clip();
-        treeCtx.globalAlpha = isAlloc || isHover || isMatch || previewColor ? 1 : 0.42;
+        treeCtx.globalAlpha = isAlloc || isHover || isMatch || previewColor ? 1 : (isLight ? 0.65 : 0.42);
         const pad = r * 0.92;
         treeCtx.drawImage(img, ar[0], ar[1], ar[2], ar[3], n.x - pad, n.y - pad, pad * 2, pad * 2);
         treeCtx.restore();
@@ -1023,7 +1076,12 @@
       treeCtx.beginPath();
       treeCtx.arc(n.x, n.y, r, 0, Math.PI * 2);
       treeCtx.lineWidth = isHover || previewColor ? 4.5 : (isAlloc || isMatch ? 3.2 : (isBig ? 2.4 : 1.6));
-      treeCtx.strokeStyle = previewColor || (isHover ? "#facc15" : (isMatch ? "#38bdf8" : (isAlloc ? (isBig ? "#fbbf24" : "#ef4444") : (isBig ? "#7c5e3a" : "#3d2e4a"))));
+      treeCtx.strokeStyle = previewColor || (
+        isHover ? (isLight ? "#d97706" : "#facc15")
+        : (isMatch ? (isLight ? "#0284c7" : "#38bdf8")
+        : (isAlloc ? (isBig ? (isLight ? "#b45309" : "#fbbf24") : "#dc2626")
+        : (isBig ? (isLight ? "#8c7250" : "#7c5e3a") : (isLight ? "#a89d88" : "#3d2e4a"))))
+      );
       treeCtx.stroke();
     }
     treeCtx.restore();
@@ -1695,11 +1753,14 @@
       });
       el.addEventListener("contextmenu", e => {
         e.preventDefault();
+        if (!state.gear[key]) return;
+        pushGearHistory(`Clear ${key}`);
         delete state.gear[key];
         delete state.rolls[key];
         delete state.stars[key];
         delete state.sockets[key];
         if (state.augments) delete state.augments[key];
+        syncActiveSetupSnapshot();
         saveState();
         recalcAll();
         renderItemsView();
@@ -1828,15 +1889,19 @@
     });
     box.querySelectorAll(".star-btn").forEach(b => {
       b.addEventListener("click", () => {
+        pushGearHistory(`Stars ${key}`);
         state.stars[key] = Number(b.dataset.st);
+        syncActiveSetupSnapshot();
         saveState(); recalcAll(); renderItemInspector(key, lbl);
       });
     });
     box.querySelectorAll(".sock-sel").forEach(sel => {
       sel.addEventListener("change", () => {
+        pushGearHistory(`Socket ${key}`);
         const i = Number(sel.dataset.sidx);
         if (!state.sockets[key]) state.sockets[key] = [];
         state.sockets[key][i] = sel.value;
+        syncActiveSetupSnapshot();
         saveState(); recalcAll();
       });
     });
@@ -1847,7 +1912,9 @@
       inspAugLvl.addEventListener("change", () => {
         if (!state.augments) state.augments = {};
         if (state.augments[key]) {
+          pushGearHistory(`Augment Level ${key}`);
           state.augments[key].level = Math.max(1, Math.min(7, Number(inspAugLvl.value) || 7));
+          syncActiveSetupSnapshot();
           saveState(); recalcAll(); renderItemInspector(key, lbl);
         }
       });
@@ -1855,7 +1922,10 @@
     const inspClearAug = document.getElementById("insp-clear-augment");
     if (inspClearAug) {
       inspClearAug.addEventListener("click", () => {
-        if (state.augments) delete state.augments[key];
+        if (!state.augments?.[key]) return;
+        pushGearHistory(`Clear Augment ${key}`);
+        delete state.augments[key];
+        syncActiveSetupSnapshot();
         saveState(); recalcAll(); renderItemInspector(key, lbl);
       });
     }
@@ -1868,9 +1938,172 @@
   const pickerRarities = document.getElementById("picker-rarities");
   let pickerCtx = null, pickerRarity = "";
 
+  // ==================== GEAR HISTORY (UNDO/REDO) & BATCH SWAPS ====================
+  let gearUndoStack = [];
+  let gearRedoStack = [];
+  let batchMode = false;
+  let stagedBatch = {}; // { [overrideKey]: { item, rolls, stars, sockets, augmentEntry, label, kind } }
+  let pickerPostFilters = []; // [{ metric, min }]
+  let pickerPreviewState = null; // { candidate, isRelic, isAugment, targetKey, rolls, stars, augLevel }
+
+  function captureGearSnapshot() {
+    return JSON.parse(JSON.stringify({
+      gear: state.gear || {},
+      rolls: state.rolls || {},
+      stars: state.stars || {},
+      sockets: state.sockets || {},
+      augments: state.augments || {},
+      augment: state.augment || null,
+      augmentLevel: state.augmentLevel || 7
+    }));
+  }
+
+  function restoreGearSnapshot(snap) {
+    if (!snap) return;
+    const copy = JSON.parse(JSON.stringify(snap));
+    state.gear = copy.gear || {};
+    state.rolls = copy.rolls || {};
+    state.stars = copy.stars || {};
+    state.sockets = copy.sockets || {};
+    state.augments = copy.augments || {};
+    state.augment = copy.augment || null;
+    state.augmentLevel = copy.augmentLevel || 7;
+    syncActiveSetupSnapshot();
+    saveState();
+    recalcAll();
+    if (activeView === "view-items") renderItemsView();
+    updateUndoRedoButtons();
+  }
+
+  function pushGearHistory(label = "") {
+    gearUndoStack.push({ label, snap: captureGearSnapshot() });
+    if (gearUndoStack.length > 40) gearUndoStack.shift();
+    gearRedoStack = [];
+    updateUndoRedoButtons();
+  }
+
+  function undoGear() {
+    if (!gearUndoStack.length) return;
+    const prev = gearUndoStack.pop();
+    gearRedoStack.push({ label: prev.label, snap: captureGearSnapshot() });
+    restoreGearSnapshot(prev.snap);
+  }
+
+  function redoGear() {
+    if (!gearRedoStack.length) return;
+    const next = gearRedoStack.pop();
+    gearUndoStack.push({ label: next.label, snap: captureGearSnapshot() });
+    restoreGearSnapshot(next.snap);
+  }
+
+  function updateUndoRedoButtons() {
+    const u = document.getElementById("btn-gear-undo");
+    const r = document.getElementById("btn-gear-redo");
+    if (u) u.disabled = gearUndoStack.length === 0;
+    if (r) r.disabled = gearRedoStack.length === 0;
+  }
+
+  function renderBatchBar() {
+    const bar = document.getElementById("batch-staging-bar");
+    const toggleBtn = document.getElementById("btn-batch-toggle");
+    if (toggleBtn) toggleBtn.classList.toggle("active", batchMode);
+    if (!bar) return;
+    const keys = Object.keys(stagedBatch);
+    if (!batchMode && !keys.length) {
+      bar.hidden = true;
+      return;
+    }
+    bar.hidden = false;
+    if (!keys.length) {
+      bar.innerHTML = `<span>📦 <strong>${T("items.batchMode")}</strong> — Clique em slots para preparar múltiplas trocas (incluindo augments) e simular o efeito combinado.</span>`;
+      return;
+    }
+    const base = runCalc();
+    const sim = runCalc(null, null, stagedBatch);
+    const dpsDiff = base.dpsAvailable && sim.dpsAvailable ? sim.estDps - base.estDps : null;
+    const hpDiff = sim.hp - base.hp;
+    const fmtD = (v, suffix = "") => v === null ? T("side.dpsUnavailable") : `${v > 0 ? "+" : ""}${fmtCompact(v)}${suffix}`;
+    const listTags = keys.map(k => `<span class="pf-chip">${stagedBatch[k].label || k} <button type="button" data-rm-batch="${k}">×</button></span>`).join("");
+    bar.innerHTML = `
+      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;flex:1;">
+        <strong>${keys.length}×:</strong> ${listTags}
+        <span class="muted">|</span>
+        <span>DPS: <strong class="${dpsDiff > 0 ? "delta-up" : (dpsDiff < 0 ? "delta-down" : "")}">${fmtD(dpsDiff)}</strong></span>
+        <span>Life: <strong class="${hpDiff > 0 ? "delta-up" : (hpDiff < 0 ? "delta-down" : "")}">${fmtD(hpDiff)}</strong></span>
+        <span>Fire/Cold/Light: <strong>${sim.effFire}/${sim.effCold}/${sim.effLight}%</strong></span>
+      </div>
+      <button type="button" id="btn-batch-apply" class="pob-btn mini gold">${T("items.batchApply", { n: keys.length })}</button>
+      <button type="button" id="btn-batch-clear" class="pob-btn mini danger">${T("items.batchClear")}</button>
+    `;
+    bar.querySelectorAll("[data-rm-batch]").forEach(b => {
+      b.addEventListener("click", () => { delete stagedBatch[b.dataset.rmBatch]; renderBatchBar(); });
+    });
+    document.getElementById("btn-batch-apply")?.addEventListener("click", applyBatchChanges);
+    document.getElementById("btn-batch-clear")?.addEventListener("click", () => { stagedBatch = {}; renderBatchBar(); });
+  }
+
+  function applyBatchChanges() {
+    const entries = Object.entries(stagedBatch);
+    if (!entries.length) return;
+    pushGearHistory(`Batch (${entries.length})`);
+    for (const [k, entry] of entries) {
+      if (k.startsWith("augment:")) {
+        const slotKey = k.slice("augment:".length);
+        state.augments ||= {};
+        if (entry.augmentEntry?.augment) state.augments[slotKey] = entry.augmentEntry;
+        else delete state.augments[slotKey];
+      } else {
+        if (entry.item && entry.item.rarity !== "empty") {
+          state.gear[k] = entry.item;
+          if (entry.rolls && Object.keys(entry.rolls).length) state.rolls[k] = { ...entry.rolls };
+          else delete state.rolls[k];
+          if (typeof entry.stars === "number") state.stars[k] = entry.stars;
+          else delete state.stars[k];
+          if (Array.isArray(entry.sockets)) state.sockets[k] = [...entry.sockets];
+          else delete state.sockets[k];
+        } else {
+          delete state.gear[k];
+          delete state.rolls[k];
+          delete state.stars[k];
+          delete state.sockets[k];
+        }
+      }
+    }
+    stagedBatch = {};
+    syncActiveSetupSnapshot();
+    saveState();
+    recalcAll();
+    renderItemsView();
+  }
+
+  function getCalcMetric(calc, metric) {
+    if (!calc) return 0;
+    switch (metric) {
+      case "dps": return calc.dpsAvailable ? calc.estDps : null;
+      case "hp": return calc.hp;
+      case "ehp": return calc.estEhp;
+      case "fire": return calc.effFire;
+      case "cold": return calc.effCold;
+      case "light": return calc.effLight;
+      case "arcane": return calc.effArcane;
+      case "poison": return calc.effPoison;
+      case "skillLvl": return calc.skillEffLvl;
+      default: return calc.estDps;
+    }
+  }
+
+  function validDestinationsForSlot(key, fslot) {
+    if (fslot === "ring") return [["slot:ring1", "RING I"], ["slot:ring2", "RING II"]];
+    if (fslot === "weapon" || fslot === "offhand") return [["slot:weapon", "WEAPON"], ["slot:offhand", "OFF-HAND"]];
+    if (fslot === "relic") return [0, 1, 2, 3, 4].map(i => [`relic:${i}`, `RELIC ${i + 1}`]);
+    if (fslot === "potion") return [0, 1, 2, 3].map(i => [`potion:${i}`, `POTION ${i + 1}`]);
+    return [[key, pickerCtx?.lbl || key]];
+  }
+
   function openPicker(key, lbl, fslot) {
     pickerCtx = { key, lbl, fslot };
     pickerRarity = "";
+    pickerPreviewState = null;
     pickerSearch.value = "";
     const rareButton = document.getElementById("picker-create-rare-charm");
     rareButton.hidden = !rareBasesForSlot(fslot);
@@ -1878,12 +2111,32 @@
     const existingRare = state.gear[key]?.rareCharmBase || state.gear[key]?.rareJewelleryBase;
     if (rareType) rareButton.textContent = `${existingRare ? "Edit" : "Create"} Rare ${rareType}`;
     pickerSearch.placeholder = fslot === "charm" ? "Search name or size (e.g. 3×3)" : "Search item name...";
-    document.getElementById("picker-title").textContent = fslot === "augment" ? "Select Augment" : `Equip — ${lbl}`;
+    document.getElementById("picker-title").textContent = fslot === "augment" ? `Augment — ${lbl}` : `Equip — ${lbl}`;
     pickerRarities.style.display = (fslot === "relic" || fslot === "augment") ? "none" : "flex";
     pickerRarities.querySelectorAll(".pob-btn").forEach(b => b.classList.toggle("active", b.dataset.r === ""));
+    const previewPane = document.getElementById("picker-preview-pane");
+    if (previewPane) previewPane.innerHTML = `<div class="muted" style="padding:18px;text-align:center;">Selecione um candidato à esquerda para ver a prévia completa de impacto na build.</div>`;
+    renderPostFilterChips();
     renderPickerList();
     pickerModal.classList.add("open");
     pickerSearch.focus();
+  }
+
+  function renderPostFilterChips() {
+    const box = document.getElementById("pf-chips");
+    const clr = document.getElementById("pf-clear");
+    if (!box) return;
+    if (clr) clr.hidden = pickerPostFilters.length === 0;
+    box.innerHTML = pickerPostFilters.map((f, idx) =>
+      `<span class="pf-chip">${T(`items.metric.${f.metric}`)} ≥ ${f.min} <button type="button" data-rm-pf="${idx}">×</button></span>`
+    ).join("");
+    box.querySelectorAll("[data-rm-pf]").forEach(b => {
+      b.addEventListener("click", () => {
+        pickerPostFilters.splice(Number(b.dataset.rmPf), 1);
+        renderPostFilterChips();
+        renderPickerList();
+      });
+    });
   }
 
   function renderPickerList() {
@@ -1891,23 +2144,57 @@
     const q = pickerSearch.value.trim().toLowerCase();
     const { key, fslot } = pickerCtx;
     const charmSizeQuery = fslot === "charm" ? /^(\d+)\s*[x×]\s*(\d+)$/.exec(q) : null;
+    const sortMode = document.getElementById("picker-sort")?.value || "name";
+    const impactMetric = document.getElementById("picker-impact-metric")?.value || "dps";
+    const impactWrap = document.getElementById("picker-impact-wrap");
+    if (impactWrap) impactWrap.hidden = sortMode !== "impact";
+
+    const baseCalc = runCalc();
 
     if (fslot === "augment") {
       const list = FULL_AUGMENTS.filter(a => !q || a.n.toLowerCase().includes(q) || (a.d || "").toLowerCase().includes(q));
-      pickerGrid.innerHTML = list.map((a, idx) => `
-        <button type="button" class="pick-card" data-pidx="${idx}">
+      const rows = list.map(a => {
+        const sim = runCalc(null, null, { [`augment:${key}`]: { augmentEntry: { augment: a, level: state.augments?.[key]?.level || 7 } } });
+        const bVal = getCalcMetric(baseCalc, impactMetric);
+        const sVal = getCalcMetric(sim, impactMetric);
+        const diff = (bVal !== null && sVal !== null) ? (sVal - bVal) : 0;
+        return { entry: a, sim, diff };
+      }).filter(r => pickerPostFilters.every(f => {
+        const v = getCalcMetric(r.sim, f.metric);
+        return v !== null && v >= f.min;
+      }));
+
+      if (sortMode === "impact") {
+        rows.sort((a, b) => b.diff - a.diff || a.entry.n.localeCompare(b.entry.n));
+      } else {
+        rows.sort((a, b) => a.entry.n.localeCompare(b.entry.n));
+      }
+
+      pickerGrid.innerHTML = rows.map((r, idx) => `
+        <button type="button" class="pick-card ${pickerPreviewState?.candidate === r.entry ? "selected" : ""}" data-pidx="${idx}">
           <div class="pick-meta">
-            <div class="pick-name" style="color:#c084fc;">✨ ${a.n}</div>
-            <div class="pick-sub">${a.d || ""}</div>
+            <div class="pick-name" style="color:var(--purple);">✨ ${r.entry.n}</div>
+            <div class="pick-sub">${r.entry.d || ""}</div>
+            ${r.diff !== 0 ? `<div class="${r.diff > 0 ? "delta-up" : "delta-down"}">${r.diff > 0 ? "+" : ""}${fmtCompact(r.diff)} ${T(`items.metric.${impactMetric}`)}</div>` : ""}
           </div>
         </button>
-      `).join("");
+      `).join("") || `<div class="muted" style="padding:14px;">Nenhum augment compatível encontrado.</div>`;
+
       pickerGrid.querySelectorAll(".pick-card").forEach(b => {
         b.addEventListener("click", () => {
-          state.augments ||= {};
-          const prevLv = state.augments[key]?.level || 7;
-          state.augments[key] = { augment: list[Number(b.dataset.pidx)], level: prevLv };
-          saveState(); pickerModal.classList.remove("open"); recalcAll(); renderItemsView();
+          const entry = rows[Number(b.dataset.pidx)].entry;
+          pickerPreviewState = {
+            candidate: entry,
+            isAugment: true,
+            isRelic: false,
+            targetKey: key,
+            augLevel: state.augments?.[key]?.level || 7,
+            rolls: {},
+            stars: 0
+          };
+          pickerGrid.querySelectorAll(".pick-card").forEach(x => x.classList.remove("selected"));
+          b.classList.add("selected");
+          renderPickerPreview();
         });
       });
       return;
@@ -1923,7 +2210,7 @@
     const charmOccupied = charmCandidates
       ? equippedCharms().filter(charm => charm.key !== key).reduce((mask, charm) => mask | charm.mask, 0n)
       : 0n;
-    const list = isRelic
+    const rawList = isRelic
       ? FULL_RELICS.filter(r => !q || r.n.toLowerCase().includes(q) || (r.td || "").toLowerCase().includes(q))
       : (charmCandidates || EQUIPMENT_CATALOG).filter(it => {
           const slot = it.slot === "body"
@@ -1941,30 +2228,65 @@
         });
 
     const placements = charmCandidates
-      ? new Map(list.map(item => [item, findCharmPlacement(key, item, charmOccupied)]))
+      ? new Map(rawList.map(item => [item, findCharmPlacement(key, item, charmOccupied)]))
       : null;
-    const sliced = charmCandidates
-      ? list.sort((a, b) => Number(!!placements.get(b)) - Number(!!placements.get(a)) || a.n.localeCompare(b.n))
-      : list;
-    const baseCalc = !isRelic ? runCalc() : null;
-    pickerGrid.innerHTML = sliced.map((e, idx) => {
+
+    const needSimAll = sortMode === "impact" || pickerPostFilters.length > 0;
+    const bMetric = getCalcMetric(baseCalc, impactMetric);
+
+    let enriched = rawList.map(e => {
+      const fits = !placements || !!placements.get(e);
+      const dest = placements ? placements.get(e) : key;
+      let sim = null;
+      let diff = 0;
+      if (fits && (needSimAll || (!isRelic && baseCalc.dpsAvailable && e.st?.length))) {
+        sim = runCalc({ overrideKey: dest || key, item: catalogToItem(e, isRelic) });
+        const sVal = getCalcMetric(sim, impactMetric);
+        if (bMetric !== null && sVal !== null) diff = sVal - bMetric;
+      }
+      return { entry: e, fits, dest, sim, diff };
+    });
+
+    if (pickerPostFilters.length > 0) {
+      enriched = enriched.filter(r => r.fits && r.sim && pickerPostFilters.every(f => {
+        const v = getCalcMetric(r.sim, f.metric);
+        return v !== null && v >= f.min;
+      }));
+    }
+
+    if (sortMode === "impact") {
+      // Maiores ganhos primeiro, depois neutros, depois perdas
+      enriched.sort((a, b) => Number(b.fits) - Number(a.fits) || b.diff - a.diff || a.entry.n.localeCompare(b.entry.n));
+    } else if (sortMode === "level") {
+      enriched.sort((a, b) => Number(b.fits) - Number(a.fits) || (Number(a.entry.lvl) || 0) - (Number(b.entry.lvl) || 0) || a.entry.n.localeCompare(b.entry.n));
+    } else {
+      enriched.sort((a, b) => Number(b.fits) - Number(a.fits) || a.entry.n.localeCompare(b.entry.n));
+    }
+
+    const sliced = enriched.slice(0, 120);
+    pickerGrid.innerHTML = sliced.map((r, idx) => {
+      const e = r.entry;
       const sp = getSpriteUrl(e.k, e.s);
       const runes = e.r === "runeword" ? renderRuneSequence(e.k) : "";
       const th = runes || (sp ? `<img src="${sp}" loading="lazy" />` : `<span>${isRelic ? "🩸" : "⚔️"}</span>`);
       let delta = "";
-      const fits = !placements || !!placements.get(e);
-      if (fits && !isRelic && baseCalc?.skillDamageKnown && baseCalc.estDps > 0 && e.st && e.st.length) {
-        const next = runCalc({ overrideKey: key, item: catalogToItem(e, false) });
-        const pct = Math.round(((next.estDps - baseCalc.estDps) / baseCalc.estDps) * 100);
-        if (pct !== 0) delta = `<div class="${pct > 0 ? "delta-up" : "delta-down"}">${pct > 0 ? "+" : ""}${pct}% DPS</div>`;
+      if (r.fits && r.sim) {
+        if (sortMode === "impact") {
+          const isRes = ["fire", "cold", "light", "arcane", "poison"].includes(impactMetric);
+          if (r.diff !== 0) delta = `<div class="${r.diff > 0 ? "delta-up" : "delta-down"}">${r.diff > 0 ? "+" : ""}${fmtCompact(r.diff)}${isRes ? "pp" : ""} ${T(`items.metric.${impactMetric}`)}</div>`;
+        } else if (baseCalc.dpsAvailable && baseCalc.estDps > 0 && r.sim.dpsAvailable) {
+          const pct = Math.round(((r.sim.estDps - baseCalc.estDps) / baseCalc.estDps) * 100);
+          if (pct !== 0) delta = `<div class="${pct > 0 ? "delta-up" : "delta-down"}">${pct > 0 ? "+" : ""}${pct}% DPS</div>`;
+        }
       }
+      const isSel = pickerPreviewState?.candidate === e;
       return `
-        <button type="button" class="pick-card" data-pidx="${idx}" ${fits ? "" : "disabled"}>
+        <button type="button" class="pick-card ${isSel ? "selected" : ""}" data-pidx="${idx}" ${r.fits ? "" : "disabled"}>
           <div class="pick-thumb">${th}</div>
           <div class="pick-meta">
             <div class="pick-name sl-val r-${e.r || "satanic"}">${e.n}</div>
-            <div class="pick-sub">${isRelic ? (e.tn || "Relic") : `${e.r || ""}${e.tier ? " • " + e.tier : ""}`}</div>
-            ${charmCandidates ? `<div class="pick-sub">${e.width}×${e.height}${fits ? "" : " · Choose another cell"}</div>` : ""}
+            <div class="pick-sub">${isRelic ? (e.tn || "Relic") : `${e.r || ""}${e.tier ? " • " + e.tier : ""}${e.lvl ? " • Lv " + e.lvl : ""}`}</div>
+            ${charmCandidates ? `<div class="pick-sub">${e.width}×${e.height}${r.fits ? "" : " · Choose another cell"}</div>` : ""}
             ${itemRequirementInfo(e, fslot)}
             ${delta}
           </div>
@@ -1977,28 +2299,290 @@
         ? "No glove runewords are listed in the Season 10 recipe catalog."
         : "No compatible items found.";
     }
+
     pickerGrid.querySelectorAll(".pick-card").forEach(b => {
       b.addEventListener("click", () => {
-        const item = sliced[Number(b.dataset.pidx)];
-        const destination = placements ? placements.get(item) : key;
-        if (!destination) return;
-        equipPickerItem(key, destination, catalogToItem(item, isRelic));
+        const rec = sliced[Number(b.dataset.pidx)];
+        if (!rec || !rec.fits) return;
+        const itemObj = catalogToItem(rec.entry, isRelic);
+        const initRolls = {};
+        (itemObj.st || []).forEach((st, i) => {
+          if (hasRange(st)) initRolls[i] = Math.round((st.min1 + st.max1) / 2);
+        });
+        pickerPreviewState = {
+          candidate: rec.entry,
+          itemObj,
+          isRelic,
+          isAugment: false,
+          targetKey: rec.dest || key,
+          rolls: initRolls,
+          stars: 0
+        };
+        pickerGrid.querySelectorAll(".pick-card").forEach(x => x.classList.remove("selected"));
+        b.classList.add("selected");
+        renderPickerPreview();
       });
     });
   }
 
-  function equipPickerItem(key, destination, item, rolls, preserveEnhancements = false) {
-    delete state.gear[key];
-    for (const slot of new Set([key, destination])) {
-      delete state.rolls[slot];
-      if (!preserveEnhancements) {
-        delete state.stars[slot];
-        delete state.sockets[slot];
+  function renderPickerPreview() {
+    const pane = document.getElementById("picker-preview-pane");
+    if (!pane || !pickerPreviewState || !pickerCtx) return;
+    const ps = pickerPreviewState;
+    const { fslot } = pickerCtx;
+    const destOptions = validDestinationsForSlot(ps.targetKey, fslot);
+    const curItem = ps.isAugment ? state.augments?.[ps.targetKey]?.augment : state.gear[ps.targetKey];
+
+    const baseCalc = runCalc();
+    let simCalc;
+    if (ps.isAugment) {
+      simCalc = runCalc(null, null, { [`augment:${ps.targetKey}`]: { augmentEntry: { augment: ps.candidate, level: ps.augLevel } } });
+    } else {
+      simCalc = runCalc({
+        overrideKey: ps.targetKey,
+        item: ps.itemObj,
+        rolls: ps.rolls,
+        stars: ps.stars,
+        preserveEnhancements: false
+      });
+    }
+
+    const destSelectHtml = destOptions.length > 1
+      ? `<select id="pv-dest-slot" class="pob-select">${destOptions.map(([k, l]) => `<option value="${k}" ${k === ps.targetKey ? "selected" : ""}>${l}</option>`).join("")}</select>`
+      : `<strong>${destOptions[0]?.[1] || ps.targetKey}</strong>`;
+
+    // Validação de Runeword se aplicável (match por id ou nome sem sufixo " (Runeword)")
+    let rwInfoHtml = "";
+    if (!ps.isAugment && ps.itemObj?.rarity === "runeword") {
+      const cleanName = String(ps.itemObj.name || "").replace(/\s*\(Runeword\)\s*$/i, "").toLowerCase();
+      const rw = (typeof FULL_RUNEWORDS !== "undefined")
+        ? FULL_RUNEWORDS.find(x => x.id === ps.itemObj.k || x.name.toLowerCase() === cleanName)
+        : null;
+      if (rw) {
+        rwInfoHtml = `<div class="preview-source-box" style="border-color:#ea580c;"><strong>🔮 Runeword (${rw.sockets}s):</strong> ${rw.runes.map(r => `<code>${r}</code>`).join(" ")}<br/><span class="muted">Bases válidas: ${rw.bases.join(", ")}</span></div>`;
       }
     }
+
+    // Controles de Rolls e Estrelas na prévia
+    let controlsHtml = "";
+    if (ps.isAugment) {
+      const maxLv = Math.max(1, ps.candidate.l?.length || 7);
+      controlsHtml = `
+        <div class="stars-bar">
+          <span>Augment Level: <strong id="pv-aug-lvl-lbl">Lv ${ps.augLevel}</strong></span>
+          <input type="range" id="pv-aug-lvl" min="1" max="${maxLv}" step="1" value="${ps.augLevel}" style="width:140px;accent-color:var(--gold);" />
+        </div>
+        <div class="muted" style="font-size:11.5px;">${ps.candidate.d || ""}</div>
+      `;
+    } else {
+      const rangedHtml = (ps.itemObj.st || []).map((st, idx) => {
+        const val = typeof ps.rolls[idx] === "number" ? ps.rolls[idx] : (st.min1 ?? 0);
+        if (!hasRange(st)) return `<div class="roll-row">• ${formatStatLine(st, val)}</div>`;
+        const step = Number.isInteger(st.min1) && Number.isInteger(st.max1) ? 1 : 0.1;
+        return `
+          <div class="roll-row ranged open" style="margin-bottom:3px;">
+            <div class="roll-top"><span class="pv-r-txt" data-ridx="${idx}">• ${formatStatLine(st, val)}</span><span class="roll-rng">${st.min1}–${st.max1}</span></div>
+            <div class="roll-slider-box"><input type="range" class="roll-slider pv-roll-sl" data-ridx="${idx}" min="${st.min1}" max="${st.max1}" step="${step}" value="${val}" /><span class="roll-rng pv-r-val" data-ridx="${idx}">${val}</span></div>
+          </div>
+        `;
+      }).join("") || (ps.itemObj.stats || []).map(s => `<div class="roll-row">• ${s}</div>`).join("");
+
+      const canStar = ps.targetKey.startsWith("slot:") && ps.itemObj.rarity !== "runeword";
+      const starBtns = canStar
+        ? `<div class="stars-bar"><span>Stars (${ps.stars}★ = +${ps.stars * 10}%):</span><div>${[0,1,2,3,4,5].map(n => `<button type="button" class="star-btn pv-star-btn ${n <= ps.stars && n > 0 ? "lit" : (n === 0 && ps.stars === 0 ? "lit" : "")}" data-st="${n}">${n === 0 ? "0★" : "★"}</button>`).join("")}</div></div>`
+        : "";
+      controlsHtml = `<div style="max-height:150px;overflow-y:auto;">${rangedHtml}</div>${starBtns}`;
+    }
+
+    function buildCompareRows(bCalc, sCalc) {
+      return [
+        { id: "dps", label: T("items.metric.dps"), cur: bCalc.dpsAvailable ? bCalc.estDps : null, nxt: sCalc.dpsAvailable ? sCalc.estDps : null, fmt: v => v === null ? T("side.dpsUnavailable") : fmtCompact(v), unit: "", sids: ["attack_dmg_base", "enhanced_dmg_percent", "attack_dmg_percent", "additive_physical_dmg_flat", "all_skills_flat", "fire_skill_dmg_percent", "cold_skill_dmg_percent", "lightning_skill_dmg_percent", "arcane_skill_dmg_percent", "poison_skill_dmg_percent", "magic_skill_dmg_percent"] },
+        { id: "skillLvl", label: T("items.metric.skillLvl"), cur: bCalc.skillEffLvl, nxt: sCalc.skillEffLvl, fmt: v => `Lv ${v}`, unit: "", sids: ["all_skills_flat", "all_skills_flat_class", "physical_skills_flat"] },
+        { id: "hp", label: T("items.metric.hp"), cur: bCalc.hp, nxt: sCalc.hp, fmt: fmtCompact, unit: "", sids: ["life_flat", "life_percent", "vitality_flat"] },
+        { id: "ehp", label: T("items.metric.ehp"), cur: bCalc.estEhp, nxt: sCalc.estEhp, fmt: fmtCompact, unit: "", sids: ["life_flat", "defense_base", "reduced_physical_dmg_taken_percent", "all_resist_percent"] },
+        { id: "fire", label: T("items.metric.fire"), cur: bCalc.effFire, nxt: sCalc.effFire, fmt: v => `${v}%`, unit: "pp", sids: ["fire_resist_percent", "all_resist_percent"] },
+        { id: "cold", label: T("items.metric.cold"), cur: bCalc.effCold, nxt: sCalc.effCold, fmt: v => `${v}%`, unit: "pp", sids: ["cold_resist_percent", "all_resist_percent"] },
+        { id: "light", label: T("items.metric.light"), cur: bCalc.effLight, nxt: sCalc.effLight, fmt: v => `${v}%`, unit: "pp", sids: ["lightning_resist_percent", "all_resist_percent"] },
+        { id: "arcane", label: T("items.metric.arcane"), cur: bCalc.effArcane, nxt: sCalc.effArcane, fmt: v => `${v}%`, unit: "pp", sids: ["arcane_resist_percent", "all_resist_percent"] },
+        { id: "poison", label: T("items.metric.poison"), cur: bCalc.effPoison, nxt: sCalc.effPoison, fmt: v => `${v}%`, unit: "pp", sids: ["poison_resist_percent", "all_resist_percent"] },
+        { id: "armor", label: "Armor", cur: bCalc.totalArmor, nxt: sCalc.totalArmor, fmt: fmtCompact, unit: "", sids: ["defense_base", "enhanced_defense_percent", "armor_flat"] },
+        { id: "crit", label: "Crit Chance", cur: bCalc.effCritChance, nxt: sCalc.effCritChance, fmt: v => `${v}%`, unit: "pp", sids: ["critical_strike_chance_percent", "crit_chance_percent"] },
+        { id: "ias", label: "Attack Speed", cur: bCalc.ias, nxt: sCalc.ias, fmt: v => `+${v}%`, unit: "pp", sids: ["attack_speed_percent", "total_attack_speed_percent"] },
+        { id: "ls", label: "Life Steal", cur: bCalc.lifeSteal, nxt: sCalc.lifeSteal, fmt: v => `${v}%`, unit: "pp", sids: ["life_stolen_per_hit_percent"] }
+      ];
+    }
+
+    function computePreviewSim() {
+      if (ps.isAugment) {
+        return runCalc(null, null, { [`augment:${ps.targetKey}`]: { augmentEntry: { augment: ps.candidate, level: ps.augLevel } } });
+      }
+      return runCalc({
+        overrideKey: ps.targetKey,
+        item: ps.itemObj,
+        rolls: ps.rolls,
+        stars: ps.stars,
+        preserveEnhancements: false
+      });
+    }
+
+    function renderDiffTableOnly(sCalc) {
+      const rows = buildCompareRows(baseCalc, sCalc);
+      const tbody = document.getElementById("pv-diff-tbody");
+      if (!tbody) return;
+      const html = rows
+        .filter(r => r.id === "dps" || r.id === "hp" || (r.cur !== null && r.nxt !== null && r.nxt !== r.cur))
+        .map((r, idx) => {
+          const diff = (r.cur !== null && r.nxt !== null) ? Math.round((r.nxt - r.cur) * 10) / 10 : null;
+          const diffStr = diff === null ? "—" : (diff === 0 ? "0" : `${diff > 0 ? "+" : ""}${r.unit === "pp" ? diff + "pp" : fmtCompact(diff)}`);
+          const cls = diff > 0 ? "delta-up" : (diff < 0 ? "delta-down" : "muted");
+          return `<tr class="diff-clickable" data-diff-idx="${idx}" data-row-id="${r.id}"><td>${r.label}</td><td>${r.fmt(r.cur)}</td><td>${r.fmt(r.nxt)}</td><td class="${cls}">${diffStr}</td></tr>`;
+        }).join("");
+      tbody.innerHTML = html || `<tr><td colspan="4" class="muted">${T("items.noImpact")}</td></tr>`;
+
+      tbody.querySelectorAll("tr.diff-clickable").forEach(tr => {
+        tr.addEventListener("click", () => {
+          const row = rows.find(x => x.id === tr.dataset.rowId);
+          const box = document.getElementById("pv-source-diff");
+          if (!row || !box) return;
+          const agg = list => {
+            const m = new Map();
+            for (const s of list) {
+              const k = `${s.source}|${s.name}`;
+              const prev = m.get(k);
+              if (prev) prev.value = Math.round((prev.value + Number(s.value || 0)) * 100) / 100;
+              else m.set(k, { source: s.source, name: s.name, value: Number(s.value || 0) });
+            }
+            return m;
+          };
+          const bMap = agg(baseCalc.getSources(row.sids));
+          const aMap = agg(sCalc.getSources(row.sids));
+          const lines = [];
+          for (const [k, s] of aMap.entries()) {
+            if (!bMap.has(k)) lines.push(`<div class="delta-up">+ Entrou: [${s.source}] ${s.name} (${s.value > 0 ? "+" : ""}${s.value})</div>`);
+            else if (bMap.get(k).value !== s.value) lines.push(`<div style="color:var(--gold);">~ Mudou: [${s.source}] ${s.name} (${bMap.get(k).value} → ${s.value})</div>`);
+          }
+          for (const [k, s] of bMap.entries()) {
+            if (!aMap.has(k)) lines.push(`<div class="delta-down">− Saiu: [${s.source}] ${s.name} (${s.value > 0 ? "+" : ""}${s.value})</div>`);
+          }
+          if (!lines.length) lines.push(`<div class="muted">Alteração indireta por interação combinada (ex: multiplicadores de atributos, cap de resistência/crítico ou escalonamento da skill).</div>`);
+          else lines.push(`<div class="muted" style="margin-top:4px;font-size:10.5px;">Nota: o total final também inclui interações combinadas (caps, multiplicadores e conversão de atributos).</div>`);
+          box.innerHTML = `<strong>${row.label}</strong>${lines.join("")}`;
+          box.hidden = false;
+        });
+      });
+    }
+
+    pane.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+        <strong style="color:var(--gold);font-size:12px;">${T("items.previewTitle")}</strong>
+        <span class="sl-val r-${ps.isAugment ? "angelic" : (ps.itemObj.rarity || "satanic")}">${ps.isAugment ? ps.candidate.n : ps.itemObj.name}</span>
+      </div>
+      <div style="font-size:11.5px;display:flex;flex-direction:column;gap:4px;">
+        <div><span class="muted">${T("items.targetSlot")}</span> ${destSelectHtml}</div>
+        <div><span class="muted">${T("items.replacing")}</span> <strong>${curItem ? (curItem.name || curItem.n) : T("items.empty")}</strong></div>
+      </div>
+      ${rwInfoHtml}
+      ${controlsHtml}
+      <table class="preview-diff-table">
+        <thead><tr><th>${T("items.col.stat")}</th><th>${T("items.col.current")}</th><th>${T("items.col.after")}</th><th>${T("items.col.diff")}</th></tr></thead>
+        <tbody id="pv-diff-tbody"></tbody>
+      </table>
+      <div class="muted" style="font-size:10.5px;">${T("items.clickDiffHint")}</div>
+      <div id="pv-source-diff" class="preview-source-box" hidden></div>
+      <div style="display:flex;gap:6px;margin-top:auto;padding-top:6px;">
+        <button type="button" id="pv-add-build" class="pob-btn gold" style="flex:1;">✅ ${T("items.addToBuild")}</button>
+        ${batchMode ? `<button type="button" id="pv-stage-batch" class="pob-btn">${T("items.queueBatch")}</button>` : ""}
+      </div>
+    `;
+
+    renderDiffTableOnly(simCalc);
+
+    document.getElementById("pv-dest-slot")?.addEventListener("change", e => {
+      ps.targetKey = e.target.value;
+      renderPickerPreview();
+    });
+    document.getElementById("pv-aug-lvl")?.addEventListener("input", e => {
+      ps.augLevel = Number(e.target.value);
+      const lbl = document.getElementById("pv-aug-lvl-lbl");
+      if (lbl) lbl.textContent = `Lv ${ps.augLevel}`;
+      renderDiffTableOnly(computePreviewSim());
+    });
+    pane.querySelectorAll(".pv-roll-sl").forEach(sl => {
+      sl.addEventListener("input", () => {
+        const idx = Number(sl.dataset.ridx);
+        const val = Number(sl.value);
+        ps.rolls[idx] = val;
+        const txt = pane.querySelector(`.pv-r-txt[data-ridx="${idx}"]`);
+        const vEl = pane.querySelector(`.pv-r-val[data-ridx="${idx}"]`);
+        if (txt && ps.itemObj.st?.[idx]) txt.textContent = `• ${formatStatLine(ps.itemObj.st[idx], val)}`;
+        if (vEl) vEl.textContent = String(val);
+        renderDiffTableOnly(computePreviewSim());
+      });
+    });
+    pane.querySelectorAll(".pv-star-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        ps.stars = Number(btn.dataset.st);
+        renderPickerPreview();
+      });
+    });
+
+    // Add to Build
+    document.getElementById("pv-add-build")?.addEventListener("click", () => {
+      if (ps.isAugment) {
+        pushGearHistory(`Augment ${ps.candidate.n}`);
+        state.augments ||= {};
+        state.augments[ps.targetKey] = { augment: ps.candidate, level: ps.augLevel };
+        syncActiveSetupSnapshot();
+        saveState();
+        pickerModal.classList.remove("open");
+        recalcAll();
+        renderItemsView();
+      } else {
+        equipPickerItem(pickerCtx.key, ps.targetKey, ps.itemObj, ps.rolls, false, ps.stars);
+      }
+    });
+
+    // Stage in Batch
+    document.getElementById("pv-stage-batch")?.addEventListener("click", () => {
+      if (ps.isAugment) {
+        stagedBatch[`augment:${ps.targetKey}`] = {
+          augmentEntry: { augment: ps.candidate, level: ps.augLevel },
+          label: `Aug: ${ps.candidate.n}`
+        };
+      } else {
+        stagedBatch[ps.targetKey] = {
+          item: ps.itemObj,
+          rolls: { ...ps.rolls },
+          stars: ps.stars,
+          sockets: [],
+          label: `${ps.itemObj.name}`
+        };
+      }
+      pickerModal.classList.remove("open");
+      renderBatchBar();
+    });
+  }
+
+  function equipPickerItem(key, destination, item, rolls, preserveEnhancements = false, starsOverride = null) {
+    pushGearHistory(`Equip ${item?.name || destination}`);
+    // Só remove o slot original se for um charm que mudou de célula; para anéis/armas/relíquias trocadas via seletor de destino, preserva o outro slot!
+    const movedCharm = key !== destination && key.startsWith("charm:");
+    if (movedCharm) {
+      delete state.gear[key];
+      delete state.rolls[key];
+      delete state.stars[key];
+      delete state.sockets[key];
+    }
+    delete state.rolls[destination];
+    if (!preserveEnhancements) {
+      delete state.stars[destination];
+      delete state.sockets[destination];
+    }
     state.gear[destination] = item;
-    if (rolls) state.rolls[destination] = rolls;
+    if (rolls && Object.keys(rolls).length) state.rolls[destination] = { ...rolls };
+    if (typeof starsOverride === "number" && starsOverride > 0) state.stars[destination] = starsOverride;
     inspectedKey = destination;
+    syncActiveSetupSnapshot();
     saveState();
     pickerModal.classList.remove("open");
     rareCharmModal.classList.remove("open");
@@ -2304,17 +2888,22 @@
         }))
         .filter(sub => sub.pts > 0)
       : [];
+    const skillId = meta?.id || sk.key || String(sk.i);
+    const manualHitsPerUse = state.skillHits?.[skillId];
     return {
+      id: skillId,
       name: sk.n,
       baseLvl: Math.max(1, parentRank || 1),
       meta,
       synergies,
-      subskills
+      subskills,
+      manualHitsPerUse
     };
   }
 
-  function combatBuffs(equipped, overrideSwap) {
-    const cls = CLASS_TREES[state.classId];
+  function combatBuffs(equipped, overrideSwap, targetState = null) {
+    const st = targetState || state;
+    const cls = CLASS_TREES[st.classId];
     const buffs = [];
     const EXTRA_BUFF_SKILL_IDS = new Set(["unholyForm", "holyForm", "demonForm"]);
     const buildBuff = (id, meta, level, source, isPotion = false) => {
@@ -2333,17 +2922,17 @@
       if (stats.length || (!isPotion && id.startsWith("skill:"))) {
         const isAura = meta.type === "aura" || meta.tags?.includes("Aura");
         const isClassBuff = !isPotion && id.startsWith("skill:") && !isAura;
-        if (!isPotion && id.startsWith("skill:") && state.config?.activeBuffs?.[id] === undefined) {
-          state.config.activeBuffs ||= {};
-          const hasOtherClassBuff = isClassBuff && buffs.some(b => b.isClassBuff && state.config.activeBuffs[b.id]);
-          state.config.activeBuffs[id] = !hasOtherClassBuff;
+        if (!isPotion && id.startsWith("skill:") && st.config?.activeBuffs?.[id] === undefined) {
+          st.config.activeBuffs ||= {};
+          const hasOtherClassBuff = isClassBuff && buffs.some(b => b.isClassBuff && st.config.activeBuffs[b.id]);
+          st.config.activeBuffs[id] = !hasOtherClassBuff;
         }
         buffs.push({ id, name: meta.display, source, stats, isClassBuff });
       }
     };
     for (const node of cls?.nodes || []) {
       const meta = window.SkillScaling.metadata(node, cls.name);
-      const level = Number(state.skills[node.i]) || 0;
+      const level = Number(st.skills?.[node.i]) || 0;
       if (meta && level > 0) buildBuff(`skill:${meta.id}`, meta, level, cls.name);
     }
     const normalizeSkillName = name => name.toLowerCase().replace(/[´’]/g, "'");
@@ -2351,9 +2940,10 @@
       const isPotion = overrideKey.startsWith("potion:");
       (item.st || []).forEach((stat, index) => {
         if (!stat.spell) return;
+        const savedRoll = st.rolls?.[overrideKey]?.[index];
         const roll = overrideKey === overrideSwap?.overrideKey
           ? (overrideSwap.rolls?.[index] ?? (hasRange(stat) ? Math.round((stat.min1 + stat.max1) / 2) : stat.min1))
-          : getRoll("", overrideKey, index, stat);
+          : (typeof savedRoll === "number" ? savedRoll : (hasRange(stat) ? Math.round((stat.min1 + stat.max1) / 2) : (stat.min1 ?? 0)));
         const grantsSkill = stat.sid === "grant_spell";
         const triggersSkill = stat.sid?.startsWith("chance_when_") || stat.sid === "chance_after_each_kill";
         if ((!grantsSkill && !triggersSkill) || !(roll > 0)) return;
@@ -2394,11 +2984,12 @@
     }
   }
 
-  function passiveSkillStats() {
-    const cls = CLASS_TREES[state.classId];
+  function passiveSkillStats(targetState = null) {
+    const st = targetState || state;
+    const cls = CLASS_TREES[st.classId];
     const passives = [];
     for (const node of cls?.nodes || []) {
-      const level = Number(state.skills[node.i]) || 0;
+      const level = Number(st.skills?.[node.i]) || 0;
       if (level <= 0) continue;
       const meta = window.SkillScaling.metadata(node, cls.name);
       if (!meta || meta.type !== "passive") continue;
@@ -2415,59 +3006,123 @@
     return passives;
   }
 
-  function runCalc(overrideSwap = null, previewIncarnation = null) {
+  function runCalc(overrideSwap = null, previewIncarnation = null, overrideSwaps = null, customState = null) {
+    const st = customState || state;
+    const isPreview = Boolean(overrideSwap || overrideSwaps || previewIncarnation !== null || customState);
+    const swapMap = new Map();
+    if (overrideSwap && overrideSwap.overrideKey) swapMap.set(overrideSwap.overrideKey, overrideSwap);
+    if (overrideSwaps && typeof overrideSwaps === "object") {
+      for (const [k, v] of Object.entries(overrideSwaps)) {
+        if (v) swapMap.set(k, Object.assign({ overrideKey: k }, v));
+      }
+    }
+
     const equipped = [];
     for (const [k] of SLOT_KEYS) {
       const key = `slot:${k}`;
-      if (state.gear[key] || (overrideSwap && overrideSwap.overrideKey === key)) {
-        equipped.push({ overrideKey: key, item: state.gear[key] || { rarity: "empty", st: [] } });
+      if (st.gear[key] || swapMap.has(key)) {
+        equipped.push({ overrideKey: key, item: st.gear[key] || { rarity: "empty", st: [] } });
       }
     }
     CHARM_CELLS.forEach((_, i) => {
       const key = `charm:${i}`;
-      if (state.gear[key] || overrideSwap?.overrideKey === key) {
-        equipped.push({ overrideKey: key, item: state.gear[key] || overrideSwap.item });
+      if (st.gear[key] || swapMap.has(key)) {
+        equipped.push({ overrideKey: key, item: st.gear[key] || swapMap.get(key)?.item });
       }
     });
-    const relics = [0, 1, 2, 3, 4].map(i => state.gear[`relic:${i}`]).filter(Boolean);
+    const relics = [0, 1, 2, 3, 4].map(i => {
+      const sw = swapMap.get(`relic:${i}`);
+      return sw ? sw.item : st.gear[`relic:${i}`];
+    }).filter(Boolean);
 
-    const buffItems = equipped.map(entry => entry.overrideKey === overrideSwap?.overrideKey
-      ? { ...entry, item: overrideSwap.item } : entry);
+    const buffItems = equipped.map(entry => {
+      const sw = swapMap.get(entry.overrideKey);
+      return sw && sw.item ? { ...entry, item: sw.item } : entry;
+    });
     POTION_POS.forEach((_, i) => {
       const overrideKey = `potion:${i}`;
-      const item = overrideSwap?.overrideKey === overrideKey ? overrideSwap.item : state.gear[overrideKey];
+      const sw = swapMap.get(overrideKey);
+      const item = sw ? sw.item : st.gear[overrideKey];
       if (item) buffItems.push({ overrideKey, item });
     });
-    const buffs = combatBuffs(buffItems, overrideSwap);
-    if (!overrideSwap && previewIncarnation === null) renderCombatBuffs(buffs);
+    const buffs = combatBuffs(buffItems, overrideSwap, st);
+    if (!isPreview) renderCombatBuffs(buffs);
+
     const itemAugments = [];
     for (const [k, lbl] of SLOT_KEYS) {
       const slotKey = `slot:${k}`;
-      if (!state.gear[slotKey] && overrideSwap?.overrideKey !== slotKey) continue;
-      const entry = state.augments?.[slotKey];
+      const sw = swapMap.get(slotKey);
+      const hasItem = sw ? (sw.item && sw.item.rarity !== "empty") : Boolean(st.gear[slotKey]);
+      if (!hasItem) continue;
+      const augSw = swapMap.get(`augment:${slotKey}`);
+      const entry = augSw ? augSw.augmentEntry : st.augments?.[slotKey];
       if (entry?.augment) itemAugments.push({ slotName: lbl, augment: entry.augment, level: entry.level || 7 });
     }
+
+    const getRollForState = (stageId, overrideKey, idx, stat) => {
+      const saved = st.rolls?.[overrideKey]?.[idx];
+      if (typeof saved === "number") return saved;
+      if (hasRange(stat)) return Math.round((stat.min1 + stat.max1) / 2);
+      return stat.min1 ?? 0;
+    };
+
+    const resolveSkillForState = () => {
+      if (!customState) return resolveMainSkillInfo();
+      const cls = CLASS_TREES[st.classId];
+      if (!cls || !cls.nodes) return null;
+      const sk = cls.nodes.find(n => String(n.i) === String(st.mainSkillKey));
+      if (!sk) return null;
+      const meta = window.SkillScaling.metadata(sk, cls.name);
+      const synergies = [];
+      if (meta && Array.isArray(meta.synergy)) {
+        for (const sy of meta.synergy) {
+          const refNode = cls.nodes.find(n => window.SkillScaling.metadata(n, cls.name)?.id === sy.skill);
+          const refMeta = SKILLS_META_BY_ID[sy.skill];
+          const perLvl = Number(Array.isArray(sy.value) ? sy.value[0] : sy.value) || 0;
+          const pts = refNode ? (st.skills?.[refNode.i] || 0) : 0;
+          synergies.push({ name: refNode?.n || refMeta?.display || sy.skill, pts, perLvl });
+        }
+      }
+      const parentRank = st.skills?.[sk.i] || 0;
+      const subskills = parentRank > 0
+        ? (sk.subs || []).map(sub => ({
+          id: sub.id, name: sub.n, desc: sub.d || "",
+          pts: st.subskills?.[`${sk.i}:${sub.si}`] || 0, max: sub.max || 5,
+          effects: window.SUBSKILL_EFFECTS_DB?.[sub.id] || null
+        })).filter(sub => sub.pts > 0)
+        : [];
+      const skillId = meta?.id || sk.key || String(sk.i);
+      return { id: skillId, name: sk.n, baseLvl: Math.max(1, parentRank || 1), meta, synergies, subskills, manualHitsPerUse: st.skillHits?.[skillId] };
+    };
+
     return window.PoBEngine.compute({
-      incarnation: getTreeBonuses(previewIncarnation ?? state.incarnation, state.ether),
+      incarnation: getTreeBonuses(previewIncarnation ?? st.incarnation, st.ether),
       augments: itemAugments,
-      augment: state.augment,
-      augmentLevel: state.augmentLevel || 7,
-      passives: passiveSkillStats(),
-      stageId: state.level >= 90 ? "gear-5" : (state.level >= 40 ? "gear-3" : "gear-1"),
+      augment: st.augment,
+      augmentLevel: st.augmentLevel || 7,
+      passives: passiveSkillStats(st),
+      stageId: st.level >= 90 ? "gear-5" : (st.level >= 40 ? "gear-3" : "gear-1"),
       equipped,
       relics,
-      diffPenalty: state.diffPenalty,
-      config: state.config,
-      characterLevel: state.level,
-      attributes: state.attributes,
-      buffs: buffs.filter(buff => state.config.activeBuffs?.[buff.id]),
-      mainSkillInfo: resolveMainSkillInfo(),
+      diffPenalty: st.diffPenalty,
+      config: st.config,
+      characterLevel: st.level,
+      attributes: st.attributes,
+      buffs: buffs.filter(buff => st.config.activeBuffs?.[buff.id]),
+      mainSkillInfo: resolveSkillForState(),
       overrideSwap,
-      getRollFn: getRoll,
+      overrideSwaps,
+      getRollFn: getRollForState,
       hasRangeFn: hasRange,
-      getStarsFn: (_, k) => state.stars[k] || 0,
-      getSocketsFn: (_, k) => state.sockets[k] || []
+      getStarsFn: (_, k) => st.stars?.[k] || 0,
+      getSocketsFn: (_, k) => st.sockets?.[k] || []
     });
+  }
+
+  function formatOriginBadge(origin) {
+    const key = origin === "manual" ? "calcs.origin.manual" : (origin === "documented" ? "calcs.origin.documented" : "calcs.origin.assumed");
+    const cls = origin === "manual" ? "origin-manual" : (origin === "documented" ? "origin-documented" : "origin-assumed");
+    return `<span class="origin-badge ${cls}">${T(key)}</span>`;
   }
 
   function recalcAll() {
@@ -2481,6 +3136,32 @@
       input.max = ATTRIBUTE_BUDGET - spent + current;
     });
     const t = runCalc();
+
+    // Sincronizar inputs de Hits/uso e alvo efetivo
+    const mainInfo = resolveMainSkillInfo();
+    const skId = mainInfo?.id || "";
+    const manualVal = skId && state.skillHits?.[skId] !== undefined ? state.skillHits[skId] : "";
+    const sideHitsEl = document.getElementById("side-hits-input");
+    const cfgHitsEl = document.getElementById("cfg-hits-input");
+    if (sideHitsEl && document.activeElement !== sideHitsEl) {
+      sideHitsEl.value = manualVal === "" ? "" : String(manualVal);
+      sideHitsEl.placeholder = String(t.hitsPerUse);
+    }
+    if (cfgHitsEl && document.activeElement !== cfgHitsEl) {
+      cfgHitsEl.value = manualVal === "" ? "" : String(manualVal);
+      cfgHitsEl.placeholder = String(t.hitsPerUse);
+    }
+    const hitsOriginEl = document.getElementById("cfg-hits-origin");
+    if (hitsOriginEl) {
+      hitsOriginEl.innerHTML = `${t.hitsPerUse}× ${formatOriginBadge(t.hitsPerUseSource)}`;
+    }
+    const targetEffEl = document.getElementById("cfg-target-effective");
+    if (targetEffEl && t.targetDef) {
+      const td = t.targetDef;
+      const tag = td.isCustom ? T("calcs.origin.manual") : `${td.presetLabel} (${T("calcs.origin.assumed")})`;
+      targetEffEl.textContent = `${tag}: Phys ${td.physMitPct}% · F${td.resByElem.fire}/C${td.resByElem.cold}/L${td.resByElem.lightning}/A${td.resByElem.arcane}/P${td.resByElem.poison}%`;
+    }
+
     if (activeView === "view-items") {
       const inspected = state.gear[inspectedKey];
       const requirements = document.querySelector("#pob-item-inspector .item-requirements");
@@ -2488,19 +3169,22 @@
         const slot = inspectedKey.startsWith("slot:") ? inspectedKey.slice(5) : inspectedKey;
         requirements.outerHTML = itemRequirementInfo(inspected, slot);
       }
+      renderBatchBar();
     }
     const spentSk = Object.values(state.skills).reduce((a, b) => a + b, 0);
     document.getElementById("top-skill-pts").textContent = `Skills: ${spentSk} / ${Math.min(100, state.level)}`;
     document.getElementById("top-inc-pts").textContent = `Inc: ${(state.incarnation || []).length}`;
 
     const resCls = v => v >= t.resCap ? "c-ok" : "c-bad";
+    const unavail = T("side.dpsUnavailable");
     document.getElementById("sidebar-stats").innerHTML = `
-      <div class="sf-row"><span class="sf-lbl">Skill (${t.skillDmgType}):</span><span class="sf-val" style="color:#fde68a">Lv ${t.skillEffLvl}</span></div>
-      <div class="sf-row"><span class="sf-lbl">Average Hit:</span><span class="sf-val">${t.skillDamageKnown ? fmtCompact(t.avgHit) : "Unavailable"}</span></div>
-      <div class="sf-row"><span class="sf-lbl">Skill DPS:</span><span class="sf-val c-gold">${t.skillDamageKnown ? fmtCompact(t.estDps) : "Unavailable"}</span></div>
-      <div class="sf-row"><span class="sf-lbl">Attack / Cast Rate:</span><span class="sf-val">${t.aps}/s</span></div>
-      <div class="sf-row"><span class="sf-lbl">Target Enemy:</span><span class="sf-val muted">${t.enemyLabel}</span></div>
-      <div class="sf-row"><span class="sf-lbl">Crit Chance:</span><span class="sf-val">${t.crit}% (${t.critDmg}%)</span></div>
+      <div class="sf-row"><span class="sf-lbl">Skill (${t.skillDmgType}):</span><span class="sf-val" style="color:var(--gold)">Lv ${t.skillEffLvl}</span></div>
+      <div class="sf-row"><span class="sf-lbl">${T("side.avgHit")}</span><span class="sf-val">${t.dpsAvailable ? fmtCompact(t.avgHit) : unavail}</span></div>
+      <div class="sf-row"><span class="sf-lbl">${T("side.hitsLabel")}</span><span class="sf-val">${t.hitsPerUse}×</span></div>
+      <div class="sf-row"><span class="sf-lbl">${T("side.usesPerSec")}</span><span class="sf-val">${t.aps}/s</span></div>
+      <div class="sf-row"><span class="sf-lbl">${T("side.skillDps")}</span><span class="sf-val c-gold">${t.dpsAvailable ? fmtCompact(t.estDps) : unavail}</span></div>
+      <div class="sf-row"><span class="sf-lbl">${T("side.target")}</span><span class="sf-val muted">${t.enemyLabel}${t.targetDef?.isCustom ? "*" : ""} (${t.effTargetMitPct}%)</span></div>
+      <div class="sf-row"><span class="sf-lbl">Crit Chance:</span><span class="sf-val">${t.critEligible ? `${t.effCritChance}% (${t.effCritDmg}%)` : `${t.effCritChance}% (N/A)`}</span></div>
       <div class="sf-row"><span class="sf-lbl">Deadly / Crush:</span><span class="sf-val">${t.deadlyChance}% / ${t.crushing}%</span></div>
       <div class="sf-row"><span class="sf-lbl">+All / Phys Sk:</span><span class="sf-val">+${t.allSkills} / +${t.physSkills}</span></div>
       <div class="sf-sep"></div>
@@ -2542,15 +3226,32 @@
     const r = k => Math.round((t.raw[k] || 0) * 10) / 10;
     const onlyNz = document.getElementById("calcs-only-nonzero").checked;
     const q = (document.getElementById("calcs-search")?.value || "").trim().toLowerCase();
+    const unavail = T("side.dpsUnavailable");
 
-    // Cada linha: [label, valorExibido, isZero, listaDeSidsParaBreakdown, extraSources?]
+    const covExtras = [];
+    if (t.dpsCoverage?.hasDot) covExtras.push("DoT");
+    if (t.dpsCoverage?.hasSummon) covExtras.push("Summons");
+    if (t.dpsCoverage?.hasProc) covExtras.push("Procs");
+    const covLabel = covExtras.length ? T("calcs.coverageExtra", { extras: covExtras.join(", ") }) : T("calcs.coverageDirect");
+
+    const td = t.targetDef;
+    const targetDefLabel = td
+      ? `${t.effTargetMitPct}% (${td.isCustom ? T("calcs.origin.manual") : `${td.presetLabel} · ${T("calcs.origin.assumed")}`})`
+      : `${t.effTargetMitPct}%`;
+
     const allBoxes = [
       { title: `Skill Hit Damage — ${t.skillName}`, cls: "c-off", rows: [
         ["Main Skill (Effective Lv)", `${t.skillName} (Lv ${t.skillEffLvl})`, false, ["all_skills_flat", "all_skills_flat_class", "physical_skills_flat"], t.skillSources],
-        ["Skill Multiplier / Synergy", t.skillDamageKnown ? `${t.skillMultPct}% / +${t.synergyBonusPct}%` : "Unavailable", false, [], t.skillSources],
+        ["Skill Multiplier / Synergy", t.dpsAvailable ? `${t.skillMultPct}% / +${t.synergyBonusPct}%` : unavail, false, [], t.skillSources],
         ["Pentagram Sub-Skills", `${t.subskillPts} / 20`, t.subskillPts === 0, [], t.pentagramSources],
-        ["Average Hit Damage", t.skillDamageKnown ? fmtCompact(t.avgHit) : "Unavailable", false, ["attack_dmg_base", "enhanced_dmg_percent", "attack_dmg_percent", "additive_physical_dmg_flat", "combat_damage_percent", "cond_bonus"], t.skillSources],
-        ["Estimated Skill DPS", t.skillDamageKnown ? fmtCompact(t.estDps) : "Unavailable", false, ["attack_dmg_base", "enhanced_dmg_percent", "attack_dmg_percent", "additive_physical_dmg_flat", "combat_damage_percent", "cond_bonus"], t.skillSources],
+        [T("calcs.beforeDef"), t.dpsAvailable ? fmtCompact(t.avgHitBeforeDef) : unavail, false, ["attack_dmg_base", "enhanced_dmg_percent", "attack_dmg_percent", "additive_physical_dmg_flat", "combat_damage_percent", "cond_bonus"], t.skillSources],
+        [T("calcs.targetDefUsed"), targetDefLabel, false, ["target_defense_ignored_percent", "enemy_all_resist_percent"], [{ value: t.effTargetMitPct, source: td?.isCustom ? "Manual" : "Preset (Est.)", name: `${t.enemyLabel} (${t.skillDmgType})`, origin: td?.isCustom ? "manual" : "assumed" }]],
+        [T("calcs.afterDef"), t.dpsAvailable ? fmtCompact(t.avgHit) : unavail, false, ["attack_dmg_base", "enhanced_dmg_percent", "attack_dmg_percent", "additive_physical_dmg_flat", "combat_damage_percent", "cond_bonus"], t.skillSources],
+        [T("calcs.hitsPerUse"), `${t.hitsPerUse}× ${formatOriginBadge(t.hitsPerUseSource)}`, false, [], [{ value: t.hitsPerUse, source: T(`calcs.origin.${t.hitsPerUseSource}`), name: t.skillName, origin: t.hitsPerUseSource }]],
+        [T("calcs.usesPerSec"), `${t.aps}/s (${t.rateSource.toUpperCase()}${t.effCooldown ? ` · CD ${t.effCooldown}s` : ""})`, false, ["attacks_per_second_base", "attack_speed_percent", "faster_cast_rate_percent", "cooldown_recovery_percent"]],
+        [T("calcs.directDps"), t.dpsAvailable ? fmtCompact(t.estDps) : unavail, false, ["attack_dmg_base", "enhanced_dmg_percent", "attack_dmg_percent", "additive_physical_dmg_flat", "combat_damage_percent", "cond_bonus"], t.skillSources],
+        [T("calcs.coverage"), covLabel, false, [], []],
+        ...(t.projectilesEmitted ? [[T("calcs.projectiles"), `${t.projectilesEmitted}`, false, [], [{ value: t.projectilesEmitted, source: "Skill", name: "Emitted count (does not auto-multiply single-target hits)", origin: "documented" }]]] : []),
         ["Enhanced Damage %", `+${t.ed}%`, t.ed === 0, ["enhanced_dmg_percent", "physical_dmg_percent", "physical_skill_dmg_percent"]],
         ["Attack Damage %", `+${t.attackDmgPct}%`, t.attackDmgPct === 0, ["attack_dmg_percent"]],
         ["Additive Physical", r("additive_physical_dmg_flat"), r("additive_physical_dmg_flat") === 0, ["additive_physical_dmg_flat"]],
@@ -2558,7 +3259,7 @@
         ["+All / Phys Skills", `+${t.allSkills} / +${t.physSkills}`, (t.allSkills + t.physSkills) === 0, ["all_skills_flat", "all_skills_flat_class", "physical_skills_flat"]]
       ]},
       { title: "Attack / Cast Rate & Sustain", cls: "c-off", rows: [
-        ["Attacks per Second", `${t.aps}/s`, false, ["attacks_per_second_base", "attack_speed_percent", "total_attack_speed_percent"]],
+        ["Uses per Second", `${t.aps}/s`, false, ["attacks_per_second_base", "attack_speed_percent", "total_attack_speed_percent"]],
         ["Attack Speed %", `+${t.ias}%`, t.ias === 0, ["attack_speed_percent", "total_attack_speed_percent"]],
         ["Faster Cast Rate", `+${t.fcr}%`, t.fcr === 0, ["faster_cast_rate_percent", "total_faster_cast_rate_percent"]],
         ["Cooldown Recovery", `+${t.cdr}%`, t.cdr === 0, ["cooldown_recovery_percent"]],
@@ -2568,8 +3269,8 @@
         ["Mana Replenish / Regen", `${t.manaReplenishPct}% (${t.manaRegen}/s)`, t.manaReplenishPct === 0 && t.manaRegen <= 6, ["mana_replenish_percent", "mana_per_second_flat"]]
       ]},
       { title: "Crits, Blows & Ailments", cls: "c-off", rows: [
-        ["Critical Strike Chance", `${t.crit}%`, t.crit === 0, ["critical_strike_chance_percent", "crit_chance_percent"]],
-        ["Critical Strike Damage", `${t.critDmg}%`, false, ["critical_strike_dmg_percent", "crit_dmg_percent"]],
+        [T("calcs.critEligibility"), t.critEligible ? `${t.effCritChance}% (raw ${t.rawCrit}%, cap ${t.critCapPct}%)` : `${T("calcs.critIneligible")} (Spell: ${t.effCritChance}%)`, false, ["critical_strike_chance_percent", "crit_chance_percent", "spell_crit_chance_percent"]],
+        ["Critical Strike Damage", `${t.effCritDmg}%`, false, ["critical_strike_dmg_percent", "crit_dmg_percent"]],
         ["Deadly Blow Chance", `${t.deadlyChance}%`, t.deadlyChance === 0, ["deadly_blow_chance_percent"]],
         ["Crushing Blow Chance", `${t.crushing}%`, t.crushing === 0, ["crushing_blow_chance_percent"]],
         ["Open Wounds", `${r("open_wound_chance_percent")}%`, r("open_wound_chance_percent") === 0, ["open_wound_chance_percent"]],
@@ -2586,8 +3287,11 @@
         ["Movement Speed", `+${t.moveSpeed}%`, t.moveSpeed === 0, ["movement_speed_percent"]],
         ["Magic Find / Gold", `${t.mf}% / ${t.gf}%`, (t.mf + t.gf) === 0, ["magic_find_percent", "extra_gold_from_kills_percent"]]
       ]},
-      { title: "Life, Mana & Armour", cls: "c-def", rows: [
-        ["Effective Hit Pool (eHP)", fmtCompact(t.estEhp), false, ["life_flat", "vitality_flat", "defense_base", "reduced_physical_dmg_taken_percent"]],
+      { title: "Life, Mana, Armour & eHP", cls: "c-def", rows: [
+        ["Effective Hit Pool (Avg)", `${fmtCompact(t.estEhp)} ${formatOriginBadge("assumed")}`, false, ["life_flat", "vitality_flat", "defense_base", "reduced_physical_dmg_taken_percent"]],
+        ["eHP — Physical", fmtCompact(t.ehpByType?.physical || t.estEhp), false, ["life_flat", "defense_base", "reduced_physical_dmg_taken_percent"]],
+        ["eHP — Fire / Cold / Light", `${fmtCompact(t.ehpByType?.fire || 0)} / ${fmtCompact(t.ehpByType?.cold || 0)} / ${fmtCompact(t.ehpByType?.lightning || 0)}`, false, ["fire_resist_percent", "cold_resist_percent", "lightning_resist_percent", "all_resist_percent"]],
+        ["eHP — Arcane / Poison", `${fmtCompact(t.ehpByType?.arcane || 0)} / ${fmtCompact(t.ehpByType?.poison || 0)}`, false, ["arcane_resist_percent", "poison_resist_percent", "all_resist_percent"]],
         ["Total Life", t.hp, false, ["life_flat", "life_percent", "vitality_flat"]],
         ["Total Mana", t.mana, false, ["mana_flat", "mana_percent", "energy_flat"]],
         ["Armor (Defense)", `${t.totalArmor} (${t.armorMitPct}%)`, false, ["defense_base", "enhanced_defense_percent", "armor_flat"]],
@@ -2596,11 +3300,11 @@
         ["Flat Dmg Reduced", r("reduced_dmg_taken_flat"), r("reduced_dmg_taken_flat") === 0, ["reduced_dmg_taken_flat"]]
       ]},
       { title: "5 Resistances & Avoidance", cls: "c-def", rows: [
-        ["Arcane Resistance", `${t.effArcane}% (Cap ${t.resCap}%)`, false, ["arcane_resist_percent", "all_resist_percent"], [{ value: t.diffPenalty, source: "Difficulty", name: "Difficulty Penalty" }]],
-        ["Fire Resistance", `${t.effFire}% (Cap ${t.resCap}%)`, false, ["fire_resist_percent", "all_resist_percent"], [{ value: t.diffPenalty, source: "Difficulty", name: "Difficulty Penalty" }]],
-        ["Cold Resistance", `${t.effCold}% (Cap ${t.resCap}%)`, false, ["cold_resist_percent", "all_resist_percent"], [{ value: t.diffPenalty, source: "Difficulty", name: "Difficulty Penalty" }]],
-        ["Lightning Resistance", `${t.effLight}% (Cap ${t.resCap}%)`, false, ["lightning_resist_percent", "all_resist_percent"], [{ value: t.diffPenalty, source: "Difficulty", name: "Difficulty Penalty" }]],
-        ["Poison Resistance", `${t.effPoison}% (Cap ${t.resCap}%)`, false, ["poison_resist_percent", "all_resist_percent"], [{ value: t.diffPenalty, source: "Difficulty", name: "Difficulty Penalty" }]],
+        ["Arcane Resistance", `${t.effArcane}% (Cap ${t.resCap}%)`, false, ["arcane_resist_percent", "all_resist_percent"], [{ value: t.diffPenalty, source: "Difficulty", name: "Difficulty Penalty", origin: "documented" }]],
+        ["Fire Resistance", `${t.effFire}% (Cap ${t.resCap}%)`, false, ["fire_resist_percent", "all_resist_percent"], [{ value: t.diffPenalty, source: "Difficulty", name: "Difficulty Penalty", origin: "documented" }]],
+        ["Cold Resistance", `${t.effCold}% (Cap ${t.resCap}%)`, false, ["cold_resist_percent", "all_resist_percent"], [{ value: t.diffPenalty, source: "Difficulty", name: "Difficulty Penalty", origin: "documented" }]],
+        ["Lightning Resistance", `${t.effLight}% (Cap ${t.resCap}%)`, false, ["lightning_resist_percent", "all_resist_percent"], [{ value: t.diffPenalty, source: "Difficulty", name: "Difficulty Penalty", origin: "documented" }]],
+        ["Poison Resistance", `${t.effPoison}% (Cap ${t.resCap}%)`, false, ["poison_resist_percent", "all_resist_percent"], [{ value: t.diffPenalty, source: "Difficulty", name: "Difficulty Penalty", origin: "documented" }]],
         ["Block / FHR", `${t.block}% / ${t.fhr}%`, (t.block + t.fhr) === 0, ["block_chance_base", "faster_hit_recovery_percent"]],
         ["Spell Suppression", `${r("suppress_spell_hits")}%`, r("suppress_spell_hits") === 0, ["suppress_spell_hits"]],
         ["Cannot Be Frozen", r("cannot_be_frozen_none") > 0 ? "Yes" : "No", r("cannot_be_frozen_none") === 0, ["cannot_be_frozen_none"]]
@@ -2644,8 +3348,8 @@
         if (!srcs.length) {
           bodyHtml = `<div class="muted" style="margin-top:4px;">Nenhuma fonte ativa (0)</div>`;
         } else {
-          const trs = srcs.map(s => `<tr><td>${s.value > 0 ? "+" : ""}${s.value}</td><td>${s.source}</td><td>${s.name}</td></tr>`).join("");
-          bodyHtml = `<table class="pob-breakdown-table"><thead><tr><th>Value</th><th>Source</th><th>Source Name</th></tr></thead><tbody>${trs}</tbody></table>`;
+          const trs = srcs.map(s => `<tr><td>${s.value > 0 ? "+" : ""}${s.value}</td><td>${s.source}</td><td>${s.name}</td><td>${formatOriginBadge(s.origin || "documented")}</td></tr>`).join("");
+          bodyHtml = `<table class="pob-breakdown-table"><thead><tr><th>Value</th><th>Source</th><th>Source Name</th><th>Origin</th></tr></thead><tbody>${trs}</tbody></table>`;
         }
         globalTip.style.borderColor = "#22c55e";
         globalTip.innerHTML = `<strong style="color:#4ade80">${info.label}: ${info.val}</strong>${bodyHtml}`;
@@ -3289,7 +3993,71 @@
       const k = chk.dataset.cfg;
       chk.checked = Boolean(state.config && state.config[k]);
     });
+    const cbStacksEl = document.getElementById("cfg-cb-stacks");
+    if (cbStacksEl) cbStacksEl.value = String(state.config?.crushingBlowStacks ?? 5);
+    document.querySelectorAll("input[data-enemy-ov]").forEach(inp => {
+      const k = inp.dataset.enemyOv;
+      const v = state.config?.enemyOverrides?.[k];
+      inp.value = (v === undefined || v === null || v === "") ? "" : String(v);
+    });
+    populateEncounterSelects();
     populateSetupSelect();
+    updateUndoRedoButtons();
+  }
+
+  function populateEncounterSelects() {
+    if (!Array.isArray(state.encounterProfiles) || !state.encounterProfiles.length) {
+      state.encounterProfiles = createDefaultEncounterProfiles(state.config, state.diffPenalty, state.skillHits);
+      state.activeEncounterId = state.encounterProfiles[1].id;
+    }
+    const opts = state.encounterProfiles.map(p => `<option value="${p.id}">${p.name}</option>`).join("");
+    for (const id of ["side-encounter-select", "cfg-encounter-select"]) {
+      const el = document.getElementById(id);
+      if (el) { el.innerHTML = opts; el.value = state.activeEncounterId; }
+    }
+  }
+
+  function syncActiveEncounterSnapshot() {
+    if (!Array.isArray(state.encounterProfiles)) return;
+    const p = state.encounterProfiles.find(x => x.id === state.activeEncounterId);
+    if (!p) return;
+    p.diffPenalty = state.diffPenalty;
+    p.enemyType = state.config.enemyType;
+    p.enemyOverrides = Object.assign({}, state.config.enemyOverrides || {});
+    p.activeBuffs = Object.assign({}, state.config.activeBuffs || {});
+    p.enemyBleeding = Boolean(state.config.enemyBleeding);
+    p.enemyStunned = Boolean(state.config.enemyStunned);
+    p.enemyFrozen = Boolean(state.config.enemyFrozen);
+    p.enemyFrostbitten = Boolean(state.config.enemyFrostbitten);
+    p.enemyPoisoned = Boolean(state.config.enemyPoisoned);
+    p.enemyBurning = Boolean(state.config.enemyBurning);
+    p.enemyArmorBreak = Boolean(state.config.enemyArmorBreak);
+    p.crushingBlowStacks = Number(state.config.crushingBlowStacks ?? 5);
+    p.skillHits = Object.assign({}, state.skillHits || {});
+  }
+
+  function switchEncounterProfile(profileId) {
+    if (!Array.isArray(state.encounterProfiles)) return;
+    syncActiveEncounterSnapshot();
+    const target = state.encounterProfiles.find(x => x.id === profileId);
+    if (!target) return;
+    state.activeEncounterId = target.id;
+    state.diffPenalty = target.diffPenalty ?? state.diffPenalty;
+    state.config.enemyType = target.enemyType || "boss";
+    state.config.enemyOverrides = Object.assign({}, target.enemyOverrides || {});
+    state.config.activeBuffs = Object.assign({}, target.activeBuffs || {});
+    state.config.enemyBleeding = Boolean(target.enemyBleeding);
+    state.config.enemyStunned = Boolean(target.enemyStunned);
+    state.config.enemyFrozen = Boolean(target.enemyFrozen);
+    state.config.enemyFrostbitten = Boolean(target.enemyFrostbitten);
+    state.config.enemyPoisoned = Boolean(target.enemyPoisoned);
+    state.config.enemyBurning = Boolean(target.enemyBurning);
+    state.config.enemyArmorBreak = Boolean(target.enemyArmorBreak);
+    state.config.crushingBlowStacks = Number(target.crushingBlowStacks ?? 5);
+    state.skillHits = Object.assign({}, target.skillHits || {});
+    saveState();
+    syncTopUI();
+    recalcAll();
   }
 
   function populateSetupSelect() {
@@ -3318,6 +4086,9 @@
     syncActiveSetupSnapshot();
     const target = state.setups.find(s => s.id === nextId);
     if (!target) return;
+    gearUndoStack = [];
+    gearRedoStack = [];
+    stagedBatch = {};
     state.activeSetupId = target.id;
     applySetupData(state, target.data);
     saveState();
@@ -3335,10 +4106,11 @@
     }
     listEl.innerHTML = state.setups.map(s => {
       const d = s.data || {};
-      const skPts = Object.values(d.skills || {}).reduce((a, b) => a + b, 0);
-      const subPts = Object.values(d.subskills || {}).reduce((a, b) => a + b, 0);
-      const itemCnt = Object.keys(d.gear || {}).length;
-      const incPts = (d.incarnation || []).length;
+      const gearKeys = Object.keys(d.gear || {});
+      const equipCnt = gearKeys.filter(k => k.startsWith("slot:")).length;
+      const charmCnt = gearKeys.filter(k => k.startsWith("charm:")).length;
+      const relicCnt = gearKeys.filter(k => k.startsWith("relic:")).length;
+      const augCnt = Object.keys(d.augments || {}).length;
       const isAct = s.id === state.activeSetupId;
       const isSel = s.id === selectedManageSetupId;
       return `
@@ -3347,7 +4119,7 @@
             <span>${s.name}</span>
             ${isAct ? `<span class="sm-active-tag">ACTIVE</span>` : ""}
           </div>
-          <div class="sm-item-meta">Lv ${d.level ?? 100} · ${skPts} Sk · ${subPts} Sub · ${itemCnt} Items · ${incPts} Inc</div>
+          <div class="sm-item-meta">${equipCnt} Gear · ${charmCnt} Charms · ${relicCnt} Relics · ${augCnt} Augments</div>
         </div>`;
     }).join("");
     listEl.querySelectorAll(".sm-item").forEach(el => {
@@ -3668,10 +4440,31 @@
 
   // Skills & Items buttons
   document.getElementById("skills-reset-btn").addEventListener("click", () => { state.skills = {}; state.subskills = {}; saveState(); populateMainSkillSelect(); recalcAll(); renderSkillsView(); });
-  document.getElementById("items-clear-all").addEventListener("click", () => { state.gear = {}; state.rolls = {}; state.stars = {}; state.sockets = {}; state.augments = {}; state.augment = null; saveState(); recalcAll(); renderItemsView(); });
+  document.getElementById("items-clear-all").addEventListener("click", () => {
+    pushGearHistory("Clear All");
+    state.gear = {}; state.rolls = {}; state.stars = {}; state.sockets = {}; state.augments = {}; state.augment = null;
+    syncActiveSetupSnapshot(); saveState(); recalcAll(); renderItemsView();
+  });
+  document.getElementById("btn-gear-undo")?.addEventListener("click", undoGear);
+  document.getElementById("btn-gear-redo")?.addEventListener("click", redoGear);
+  document.getElementById("btn-batch-toggle")?.addEventListener("click", () => {
+    batchMode = !batchMode;
+    renderBatchBar();
+  });
+  window.addEventListener("keydown", e => {
+    if (!editorScreen.classList.contains("active") || activeView !== "view-items") return;
+    if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
+    if (e.ctrlKey && e.key.toLowerCase() === "z" && !e.shiftKey) { e.preventDefault(); undoGear(); }
+    else if ((e.ctrlKey && e.key.toLowerCase() === "y") || (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "z")) { e.preventDefault(); redoGear(); }
+  });
   document.getElementById("btn-organize-charms").addEventListener("click", () => {
+    const snap = captureGearSnapshot();
     const changed = organizeCharms();
     if (changed) {
+      gearUndoStack.push({ label: "Organize Charms", snap });
+      gearRedoStack = [];
+      updateUndoRedoButtons();
+      syncActiveSetupSnapshot();
       saveState();
       recalcAll();
       renderItemsView();
@@ -3680,12 +4473,32 @@
       ? "Charms organized." : "No better layout found.";
   });
 
-  // Picker modal
-  document.getElementById("picker-close").addEventListener("click", () => pickerModal.classList.remove("open"));
-  pickerModal.addEventListener("click", e => { if (e.target === pickerModal) pickerModal.classList.remove("open"); });
+  // Picker modal + Sort + Post-swap Filters
+  document.getElementById("picker-close").addEventListener("click", () => { pickerPreviewState = null; pickerModal.classList.remove("open"); });
+  pickerModal.addEventListener("click", e => { if (e.target === pickerModal) { pickerPreviewState = null; pickerModal.classList.remove("open"); } });
   pickerSearch.addEventListener("input", debounce(renderPickerList, 120));
+  document.getElementById("picker-sort")?.addEventListener("change", renderPickerList);
+  document.getElementById("picker-impact-metric")?.addEventListener("change", renderPickerList);
+  document.getElementById("pf-add")?.addEventListener("click", () => {
+    const metric = document.getElementById("pf-metric")?.value;
+    const raw = document.getElementById("pf-value")?.value;
+    const min = Number(raw);
+    if (!metric || raw === "" || !Number.isFinite(min)) return;
+    const existing = pickerPostFilters.find(f => f.metric === metric);
+    if (existing) existing.min = min;
+    else pickerPostFilters.push({ metric, min });
+    document.getElementById("pf-value").value = "";
+    renderPostFilterChips();
+    renderPickerList();
+  });
+  document.getElementById("pf-clear")?.addEventListener("click", () => {
+    pickerPostFilters = [];
+    renderPostFilterChips();
+    renderPickerList();
+  });
   document.getElementById("picker-clear-slot").addEventListener("click", () => {
     if (!pickerCtx) return;
+    pushGearHistory(`Clear ${pickerCtx.key}`);
     if (pickerCtx.fslot === "augment") {
       if (state.augments) delete state.augments[pickerCtx.key];
       state.augment = null;
@@ -3693,7 +4506,200 @@
       delete state.gear[pickerCtx.key]; delete state.rolls[pickerCtx.key]; delete state.stars[pickerCtx.key]; delete state.sockets[pickerCtx.key];
       if (state.augments) delete state.augments[pickerCtx.key];
     }
+    syncActiveSetupSnapshot();
     saveState(); pickerModal.classList.remove("open"); recalcAll(); renderItemsView();
+  });
+
+  // Encounter Profiles, Hits per Use & Target Defense Overrides
+  function setManualHits(rawVal) {
+    const mainInfo = resolveMainSkillInfo();
+    const skId = mainInfo?.id;
+    if (!skId) return;
+    state.skillHits ||= {};
+    if (rawVal === "" || rawVal === null || rawVal === undefined) {
+      delete state.skillHits[skId];
+    } else {
+      const n = Number(rawVal);
+      if (Number.isFinite(n) && n >= 0) state.skillHits[skId] = n;
+    }
+    syncActiveEncounterSnapshot();
+    saveState();
+    recalcAll();
+  }
+  document.getElementById("side-hits-input")?.addEventListener("input", e => setManualHits(e.target.value));
+  document.getElementById("cfg-hits-input")?.addEventListener("input", e => setManualHits(e.target.value));
+  document.getElementById("side-hits-reset")?.addEventListener("click", () => setManualHits(""));
+  document.getElementById("cfg-hits-reset")?.addEventListener("click", () => setManualHits(""));
+
+  document.getElementById("side-encounter-select")?.addEventListener("change", e => switchEncounterProfile(e.target.value));
+  document.getElementById("cfg-encounter-select")?.addEventListener("change", e => switchEncounterProfile(e.target.value));
+  document.getElementById("cfg-encounter-save")?.addEventListener("click", () => {
+    syncActiveEncounterSnapshot();
+    const nameInp = document.getElementById("cfg-encounter-name");
+    const customName = (nameInp?.value || "").trim();
+    if (customName) {
+      const id = "enc_" + Date.now();
+      const cur = state.encounterProfiles.find(x => x.id === state.activeEncounterId) || {};
+      state.encounterProfiles.push({ ...JSON.parse(JSON.stringify(cur)), id, name: customName });
+      state.activeEncounterId = id;
+      nameInp.value = "";
+    }
+    saveState();
+    populateEncounterSelects();
+  });
+  document.getElementById("cfg-encounter-del")?.addEventListener("click", () => {
+    if ((state.encounterProfiles?.length || 0) <= 1) return;
+    state.encounterProfiles = state.encounterProfiles.filter(x => x.id !== state.activeEncounterId);
+    const target = state.encounterProfiles[0];
+    state.activeEncounterId = target.id;
+    // Aplica diretamente sem sobrescrever o perfil sobrevivente com os dados do perfil excluído
+    state.diffPenalty = target.diffPenalty ?? state.diffPenalty;
+    state.config.enemyType = target.enemyType || "boss";
+    state.config.enemyOverrides = Object.assign({}, target.enemyOverrides || {});
+    state.config.activeBuffs = Object.assign({}, target.activeBuffs || {});
+    state.config.enemyBleeding = Boolean(target.enemyBleeding);
+    state.config.enemyStunned = Boolean(target.enemyStunned);
+    state.config.enemyFrozen = Boolean(target.enemyFrozen);
+    state.config.enemyFrostbitten = Boolean(target.enemyFrostbitten);
+    state.config.enemyPoisoned = Boolean(target.enemyPoisoned);
+    state.config.enemyBurning = Boolean(target.enemyBurning);
+    state.config.enemyArmorBreak = Boolean(target.enemyArmorBreak);
+    state.config.crushingBlowStacks = Number(target.crushingBlowStacks ?? 5);
+    state.skillHits = Object.assign({}, target.skillHits || {});
+    saveState();
+    syncTopUI();
+    recalcAll();
+  });
+
+  document.getElementById("cfg-cb-stacks")?.addEventListener("input", e => {
+    const v = Math.max(0, Math.min(5, Math.floor(Number(e.target.value) || 0)));
+    state.config.crushingBlowStacks = v;
+    syncActiveEncounterSnapshot();
+    saveState();
+    recalcAll();
+  });
+
+  document.querySelectorAll("input[data-enemy-ov]").forEach(inp => {
+    inp.addEventListener("input", () => {
+      state.config.enemyOverrides ||= {};
+      const k = inp.dataset.enemyOv;
+      if (inp.value === "") delete state.config.enemyOverrides[k];
+      else {
+        const n = Number(inp.value);
+        if (Number.isFinite(n)) state.config.enemyOverrides[k] = n;
+      }
+      syncActiveEncounterSnapshot();
+      saveState();
+      recalcAll();
+    });
+  });
+  document.getElementById("cfg-enemy-reset")?.addEventListener("click", () => {
+    state.config.enemyOverrides = {};
+    syncActiveEncounterSnapshot();
+    saveState();
+    syncTopUI();
+    recalcAll();
+  });
+
+  // Compare Two Builds Modal
+  const cmpModal = document.getElementById("compare-builds-modal");
+  function renderCompareBuilds() {
+    const body = document.getElementById("cmp-body");
+    if (!body) return;
+    if (buildsLibrary.length < 2) {
+      body.innerHTML = `<div class="muted" style="padding:18px;text-align:center;">${T("cmp.needTwo")}</div>`;
+      return;
+    }
+    const idA = document.getElementById("cmp-build-a").value;
+    const idB = document.getElementById("cmp-build-b").value;
+    const enemyType = document.getElementById("cmp-enemy").value;
+    const diffPenalty = Number(document.getElementById("cmp-diff").value);
+    const bA = buildsLibrary.find(x => x.id === idA);
+    const bB = buildsLibrary.find(x => x.id === idB);
+    if (!bA || !bB) return;
+
+    const evalBuild = b => {
+      const st = hydrateState(JSON.parse(JSON.stringify(b.data)));
+      st.diffPenalty = diffPenalty;
+      st.config.enemyType = enemyType;
+      st.config.enemyOverrides = {};
+      return { st, calc: runCalc(null, null, null, st) };
+    };
+    const rA = evalBuild(bA);
+    const rB = evalBuild(bB);
+    const rows = [
+      ["Class / Level", `${getClassName(rA.st.classId)} Lv ${rA.st.level}`, `${getClassName(rB.st.classId)} Lv ${rB.st.level}`, null],
+      ["Main Skill", `${rA.calc.skillName} (Lv ${rA.calc.skillEffLvl})`, `${rB.calc.skillName} (Lv ${rB.calc.skillEffLvl})`, null],
+      [T("calcs.directDps"), rA.calc.dpsAvailable ? fmtCompact(rA.calc.estDps) : T("side.dpsUnavailable"), rB.calc.dpsAvailable ? fmtCompact(rB.calc.estDps) : T("side.dpsUnavailable"), rA.calc.dpsAvailable && rB.calc.dpsAvailable ? rB.calc.estDps - rA.calc.estDps : null],
+      [T("calcs.afterDef"), rA.calc.dpsAvailable ? fmtCompact(rA.calc.avgHit) : T("side.dpsUnavailable"), rB.calc.dpsAvailable ? fmtCompact(rB.calc.avgHit) : T("side.dpsUnavailable"), rA.calc.dpsAvailable && rB.calc.dpsAvailable ? rB.calc.avgHit - rA.calc.avgHit : null],
+      [T("calcs.hitsPerUse"), `${rA.calc.hitsPerUse}×`, `${rB.calc.hitsPerUse}×`, rB.calc.hitsPerUse - rA.calc.hitsPerUse],
+      [T("calcs.usesPerSec"), `${rA.calc.aps}/s`, `${rB.calc.aps}/s`, Math.round((rB.calc.aps - rA.calc.aps) * 100) / 100],
+      ["Total Life", fmtCompact(rA.calc.hp), fmtCompact(rB.calc.hp), rB.calc.hp - rA.calc.hp],
+      ["eHP (Avg)", fmtCompact(rA.calc.estEhp), fmtCompact(rB.calc.estEhp), rB.calc.estEhp - rA.calc.estEhp],
+      ["Fire Res", `${rA.calc.effFire}%`, `${rB.calc.effFire}%`, rB.calc.effFire - rA.calc.effFire],
+      ["Cold Res", `${rA.calc.effCold}%`, `${rB.calc.effCold}%`, rB.calc.effCold - rA.calc.effCold],
+      ["Lightning Res", `${rA.calc.effLight}%`, `${rB.calc.effLight}%`, rB.calc.effLight - rA.calc.effLight],
+      ["Arcane Res", `${rA.calc.effArcane}%`, `${rB.calc.effArcane}%`, rB.calc.effArcane - rA.calc.effArcane],
+      ["Poison Res", `${rA.calc.effPoison}%`, `${rB.calc.effPoison}%`, rB.calc.effPoison - rA.calc.effPoison]
+    ];
+    body.innerHTML = `
+      <table class="cmp-table">
+        <thead><tr><th>Metric</th><th>${bA.name}</th><th>${bB.name}</th><th>B vs A</th></tr></thead>
+        <tbody>
+          ${rows.map(([lbl, va, vb, d]) => {
+            const cls = d === null || d === 0 ? "muted" : (d > 0 ? "delta-up" : "delta-down");
+            const dStr = d === null ? "—" : (d === 0 ? "0" : `${d > 0 ? "+" : ""}${fmtCompact(d)}`);
+            return `<tr><td>${lbl}</td><td>${va}</td><td>${vb}</td><td class="${cls}">${dStr}</td></tr>`;
+          }).join("")}
+        </tbody>
+      </table>
+    `;
+  }
+  document.getElementById("bm-compare")?.addEventListener("click", () => {
+    const selA = document.getElementById("cmp-build-a");
+    const selB = document.getElementById("cmp-build-b");
+    const opts = buildsLibrary.map(b => `<option value="${b.id}">${b.name}</option>`).join("");
+    if (selA) selA.innerHTML = opts;
+    if (selB) { selB.innerHTML = opts; if (buildsLibrary.length > 1) selB.value = buildsLibrary[1].id; }
+    renderCompareBuilds();
+    cmpModal?.classList.add("open");
+  });
+  document.getElementById("cmp-close")?.addEventListener("click", () => cmpModal?.classList.remove("open"));
+  cmpModal?.addEventListener("click", e => { if (e.target === cmpModal) cmpModal.classList.remove("open"); });
+  ["cmp-build-a", "cmp-build-b", "cmp-enemy", "cmp-diff"].forEach(id => {
+    document.getElementById(id)?.addEventListener("change", renderCompareBuilds);
+  });
+
+  // Preferências: Tema (Escuro/Claro) e Idioma (PT-BR/EN)
+  function applyPreferencesUI() {
+    if (!window.HS_I18N) return;
+    const theme = window.HS_I18N.setTheme(window.HS_I18N.getTheme());
+    const lang = window.HS_I18N.setLang(window.HS_I18N.getLang());
+    document.querySelectorAll(".js-theme-toggle").forEach(b => {
+      b.textContent = theme === "light" ? T("pref.theme.light") : T("pref.theme.dark");
+    });
+    document.querySelectorAll(".js-lang-toggle").forEach(b => {
+      b.textContent = lang === "en" ? T("pref.lang.en") : T("pref.lang.pt");
+    });
+    if (homeScreen.classList.contains("active")) renderHomeList();
+    if (editorScreen.classList.contains("active")) {
+      recalcAll();
+      if (activeView === "view-tree") drawTreeNow();
+      if (activeView === "view-items") renderItemsView();
+      if (activeView === "view-calcs") renderCalcsView();
+    }
+  }
+  document.querySelectorAll(".js-theme-toggle").forEach(b => {
+    b.addEventListener("click", () => {
+      window.HS_I18N.setTheme(window.HS_I18N.getTheme() === "light" ? "dark" : "light");
+      applyPreferencesUI();
+    });
+  });
+  document.querySelectorAll(".js-lang-toggle").forEach(b => {
+    b.addEventListener("click", () => {
+      window.HS_I18N.setLang(window.HS_I18N.getLang() === "en" ? "pt-BR" : "en");
+      applyPreferencesUI();
+    });
   });
   pickerRarities.querySelectorAll(".pob-btn").forEach(b => b.addEventListener("click", () => {
     pickerRarities.querySelectorAll(".pob-btn").forEach(x => x.classList.remove("active"));
@@ -3791,7 +4797,7 @@
     if (!raw) return;
     try {
       if (raw.startsWith("HSB2:")) {
-        state = Object.assign(defaultState(), JSON.parse(decodeURIComponent(escape(atob(raw.slice(5))))));
+        state = hydrateState(JSON.parse(decodeURIComponent(escape(atob(raw.slice(5))))));
       } else {
         let b64 = raw.includes("#") ? raw.split("#").pop() : raw;
         while (b64.length % 4 !== 0) b64 += "=";
@@ -3837,12 +4843,12 @@
         } else {
           const r = await fetch("https://api.github.com/repos/andreoluiz/hero_siege_building/releases/latest");
           if (r.status === 404) {
-            res = { ok: true, current: "1.4.1", latest: "1.4.1", hasUpdate: false, noReleaseYet: true };
+            res = { ok: true, current: "1.6.0", latest: "1.6.0", hasUpdate: false, noReleaseYet: true };
           } else {
             const rel = await r.json();
-            const latest = String(rel.tag_name || "1.4.1").replace(/^v/i, "");
+            const latest = String(rel.tag_name || "1.6.0").replace(/^v/i, "");
             const exe = (rel.assets || []).find(a => /\.exe$/i.test(a.name));
-            res = { ok: true, current: "1.4.1", latest, hasUpdate: latest !== "1.4.1", releaseUrl: rel.html_url, downloadUrl: exe?.browser_download_url, filename: exe?.name };
+            res = { ok: true, current: "1.6.0", latest, hasUpdate: latest !== "1.6.0", releaseUrl: rel.html_url, downloadUrl: exe?.browser_download_url, filename: exe?.name };
           }
         }
 
@@ -3907,6 +4913,7 @@
 
   window.addEventListener("resize", () => { if (editorScreen.classList.contains("active") && activeView === "view-tree") resizeTreeCanvas(); });
 
-  // Init: abre direto na tela inicial de Builds (estilo PoB!)
+  // Init: aplica preferências (tema/idioma) e abre na tela inicial de Builds (estilo PoB!)
+  applyPreferencesUI();
   showHomeScreen();
 })();

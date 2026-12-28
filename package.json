@@ -1,12 +1,13 @@
 {
   "name": "hero-siege-building",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "author": "Hero Siege Building",
   "description": "Hero Siege Building — Planejador de Builds e Calculadora PoB para Hero Siege",
   "homepage": "https://github.com/andreoluiz/hero_siege_building",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
+    "test": "node tests/regression.test.js",
     "build": "electron-builder --win nsis",
     "build:linux": "electron-builder --linux deb --x64 --publish never --config.productName=hero-siege-building"
   },

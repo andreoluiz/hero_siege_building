@@ -1,4 +1,4 @@
-// ==================== MOTOR DE CÁLCULO PoB v6 (MAIN SKILL + SINERGIAS + CONFIGURATION + 218 STATUS) ====================
+// ==================== MOTOR DE CÁLCULO PoB v7 (S10 RULES + HITS/USE + TARGET DEFENSES + BATCH SWAPS) ====================
 window.SOCKET_GEMS = {
   none:    { label: "Vazio", stats: {} },
   ruby:    { label: "Ruby (+25 STR / +35% ED)", stats: { strength_flat: 25, enhanced_dmg_percent: 35 } },
@@ -19,13 +19,40 @@ if (typeof window !== "undefined" && window.SOCKET_ITEMS_DB) {
 }
 
 window.ENEMY_PRESETS = {
-  normal: { label: "Normal Mob", physMit: 0.05, elemRes: 0 },
-  elite:  { label: "Elite / Champion", physMit: 0.15, elemRes: 20 },
-  boss:   { label: "Act Boss", physMit: 0.25, elemRes: 35 },
-  uber:   { label: "Uber Boss (Inferno)", physMit: 0.40, elemRes: 50 }
+  normal: {
+    label: "Normal Mob",
+    isEstimate: true,
+    physMit: 0.05,
+    elemRes: 0,
+    resByElem: { arcane: 0, fire: 0, cold: 0, lightning: 0, poison: 0 }
+  },
+  elite: {
+    label: "Elite / Champion",
+    isEstimate: true,
+    physMit: 0.15,
+    elemRes: 20,
+    resByElem: { arcane: 20, fire: 20, cold: 20, lightning: 20, poison: 20 }
+  },
+  boss: {
+    label: "Act Boss",
+    isEstimate: true,
+    physMit: 0.25,
+    elemRes: 35,
+    resByElem: { arcane: 35, fire: 35, cold: 35, lightning: 35, poison: 35 }
+  },
+  uber: {
+    label: "Uber Boss (Inferno)",
+    isEstimate: true,
+    physMit: 0.40,
+    elemRes: 50,
+    resByElem: { arcane: 50, fire: 50, cold: 50, lightning: 50, poison: 50 }
+  }
 };
 
 window.PoBEngine = (function () {
+  const CRIT_CAP_PCT = 95;
+  const ELEMENTS = ["arcane", "fire", "cold", "lightning", "poison"];
+
   const AUGMENT_PCT_STATS = {
     "all resistances": "all_resist_percent",
     "arcane break": "enemy_arcane_resist_percent",
@@ -66,52 +93,108 @@ window.PoBEngine = (function () {
     "poison damage": "poison_skill_dmg_flat"
   };
 
+  function resolveHitsPerUse(mainSkillInfo, manualHitsPerUse) {
+    if (manualHitsPerUse !== null && manualHitsPerUse !== undefined && manualHitsPerUse !== "") {
+      const parsed = Number(manualHitsPerUse);
+      if (Number.isFinite(parsed) && parsed >= 0) {
+        return { value: parsed, source: "manual" };
+      }
+    }
+    const doc = mainSkillInfo?.meta?.documentedHitsPerUse;
+    if (Number.isFinite(doc) && doc >= 0) {
+      return { value: doc, source: "documented" };
+    }
+    return { value: 1, source: "assumed" };
+  }
+
+  function resolveTargetDefenses(cfg) {
+    const preset = window.ENEMY_PRESETS[cfg.enemyType] || window.ENEMY_PRESETS.boss;
+    const ov = cfg.enemyOverrides || {};
+    const hasCustomPhys = Number.isFinite(Number(ov.physMitPct)) && ov.physMitPct !== "" && ov.physMitPct !== null && ov.physMitPct !== undefined;
+    const physMitPct = hasCustomPhys
+      ? Math.max(0, Math.min(95, Number(ov.physMitPct)))
+      : Math.round(preset.physMit * 100);
+
+    const resByElem = {};
+    let anyCustomElem = false;
+    for (const el of ELEMENTS) {
+      const rawOv = ov[el];
+      const hasOv = Number.isFinite(Number(rawOv)) && rawOv !== "" && rawOv !== null && rawOv !== undefined;
+      if (hasOv) anyCustomElem = true;
+      resByElem[el] = hasOv
+        ? Math.max(-100, Math.min(95, Number(rawOv)))
+        : (preset.resByElem?.[el] ?? preset.elemRes ?? 0);
+    }
+
+    return {
+      presetKey: cfg.enemyType || "boss",
+      presetLabel: preset.label,
+      isEstimate: Boolean(preset.isEstimate),
+      isCustom: hasCustomPhys || anyCustomElem,
+      physMitPct,
+      resByElem
+    };
+  }
+
   function compute({
     stageId, equipped, relics, diffPenalty, config, mainSkillInfo,
-    overrideSwap, getRollFn, hasRangeFn, getStarsFn, getSocketsFn,
+    overrideSwap, overrideSwaps, getRollFn, hasRangeFn, getStarsFn, getSocketsFn,
     characterLevel = 100, attributes = {}, buffs = [], passives = [],
     augment = null, augmentLevel = 7, augments = [],
     incarnation = { stats: {}, resCap: 75, points: 0 }
   }) {
     const cfg = Object.assign({
       enemyType: "boss",
+      enemyOverrides: null,
       enemyBleeding: true,
       enemyStunned: false,
       enemyFrozen: false,
       enemyFrostbitten: false,
       enemyPoisoned: false,
       enemyBurning: false,
-      enemyArmorBreak: true
+      enemyArmorBreak: true,
+      crushingBlowStacks: 5
     }, config || {});
 
-    const inc = incarnation;
+    const inc = incarnation || { stats: {}, resCap: 75, points: 0 };
     const charLvl = characterLevel;
+
+    // Suporte unificado a single overrideSwap e batch overrideSwaps
+    const swapMap = new Map();
+    if (overrideSwap && overrideSwap.overrideKey) {
+      swapMap.set(overrideSwap.overrideKey, overrideSwap);
+    }
+    if (overrideSwaps && typeof overrideSwaps === "object") {
+      for (const [k, v] of Object.entries(overrideSwaps)) {
+        if (v) swapMap.set(k, Object.assign({ overrideKey: k }, v));
+      }
+    }
 
     const raw = {};
     const sources = {};
     const g = k => Number(raw[k] || 0);
-    const add = (k, v, srcType = "Base", srcName = "") => {
+    const add = (k, v, srcType = "Base", srcName = "", originTag = "engine") => {
       if (!v) return;
       raw[k] = (raw[k] || 0) + v;
       if (!sources[k]) sources[k] = [];
-      sources[k].push({ value: Math.round(v * 100) / 100, source: srcType, name: srcName });
+      sources[k].push({ value: Math.round(v * 100) / 100, source: srcType, name: srcName, origin: originTag });
     };
 
     // Base do personagem
     for (const attr of ["strength", "dexterity", "intelligence", "vitality", "energy"]) {
-      if (attr !== "strength" && attr !== "vitality") add(`${attr}_flat`, 15, "Base", "Base Character");
-      add(`${attr}_flat`, attributes[attr] || 0, "Build", "Allocated Attribute Points");
+      if (attr !== "strength" && attr !== "vitality") add(`${attr}_flat`, 15, "Base", "Base Character", "assumed");
+      add(`${attr}_flat`, attributes[attr] || 0, "Build", "Allocated Attribute Points", "manual");
     }
-    add("life_flat", 1000, "Base", "Base Life");
-    add("mana_flat", 180, "Base", "Base Mana");
-    add("defense_base", 120, "Base", "Base Armor");
-    add("attack_dmg_base", 45, "Base", "Base Weapon/Unarmed");
+    add("life_flat", 1000, "Base", "Base Life", "assumed");
+    add("mana_flat", 180, "Base", "Base Mana", "assumed");
+    add("defense_base", 120, "Base", "Base Armor", "assumed");
+    add("attack_dmg_base", 45, "Base", "Base Weapon/Unarmed", "assumed");
     raw.attacks_per_second_base = 1.25;
-    add("attack_rating_flat", 250, "Base", "Base Attack Rating");
-    add("critical_strike_chance_percent", 5, "Base", "Base Crit");
-    add("critical_strike_dmg_percent", 150, "Base", "Base Crit Mult");
-    add("life_per_second_flat", 6, "Base", "Base Regen");
-    add("mana_per_second_flat", 6, "Base", "Base Regen");
+    add("attack_rating_flat", 250, "Base", "Base Attack Rating", "assumed");
+    add("critical_strike_chance_percent", 5, "Base", "Base Crit", "documented");
+    add("critical_strike_dmg_percent", 150, "Base", "Base Crit Mult", "documented");
+    add("life_per_second_flat", 6, "Base", "Base Regen", "assumed");
+    add("mana_per_second_flat", 6, "Base", "Base Regen", "assumed");
 
     // Incarnation & Ether Trees
     if (inc.points > 0) {
@@ -120,26 +203,49 @@ window.PoBEngine = (function () {
       const tName = etherPts > 0
         ? (incPts > 0 ? `Incarnation (${incPts}) + Ether (${etherPts})` : `Ether Tree (${etherPts} pts)`)
         : `Incarnation Tree (${incPts} pts)`;
-      for (const [stat, value] of Object.entries(inc.stats)) add(stat, value, "Tree", tName);
+      for (const [stat, value] of Object.entries(inc.stats || {})) add(stat, value, "Tree", tName, "documented");
+    }
+
+    // Construir lista final de equipamentos incluindo slots novos que só existam no swapMap
+    const seenKeys = new Set();
+    const effectiveEquipped = [];
+    for (const entry of (equipped || [])) {
+      seenKeys.add(entry.overrideKey);
+      effectiveEquipped.push(entry);
+    }
+    for (const [k, sw] of swapMap.entries()) {
+      if (!seenKeys.has(k) && sw.item && !k.startsWith("relic:") && !k.startsWith("augment:")) {
+        effectiveEquipped.push({ overrideKey: k, item: sw.item });
+      }
     }
 
     // 1. Equipamentos + Charms (Rolls + Estrelas + Sockets)
-    for (const entry of equipped) {
-      const isSwapped = overrideSwap && entry.overrideKey === overrideSwap.overrideKey;
-      const item = isSwapped ? overrideSwap.item : entry.item;
+    for (const entry of effectiveEquipped) {
+      const sw = swapMap.get(entry.overrideKey) || null;
+      const isSwapped = Boolean(sw);
+      const item = isSwapped ? sw.item : entry.item;
       if (!item || item.rarity === "empty" || item.rarity === "locked") continue;
 
-      const keepEnhancements = !isSwapped || overrideSwap.preserveEnhancements;
-      const stars = keepEnhancements && typeof getStarsFn === "function" ? getStarsFn(stageId, entry.overrideKey) : 0;
+      const keepEnhancements = !isSwapped || Boolean(sw.preserveEnhancements);
+      let stars = 0;
+      if (isSwapped && typeof sw.stars === "number") {
+        stars = sw.stars;
+      } else if (keepEnhancements && typeof getStarsFn === "function") {
+        stars = getStarsFn(stageId, entry.overrideKey) || 0;
+      }
       const starMult = item.rarity === "runeword" ? 1 : (1 + stars * 0.1);
       const itemLabel = stars > 0 ? `${item.name} (${stars}★)` : item.name;
       const srcType = entry.overrideKey.startsWith("charm:") ? "Charm" : "Item";
 
       (item.st || []).forEach((st, idx) => {
         if (!st.sid) return;
-        let val = isSwapped
-          ? (overrideSwap.rolls?.[idx] ?? (hasRangeFn(st) ? Math.round((st.min1 + st.max1) / 2) : (st.min1 ?? 0)))
-          : (Number(getRollFn(stageId, entry.overrideKey, idx, st)) || 0);
+        let val;
+        if (isSwapped) {
+          if (sw.rolls && typeof sw.rolls[idx] === "number") val = sw.rolls[idx];
+          else val = hasRangeFn(st) ? Math.round((st.min1 + st.max1) / 2) : (st.min1 ?? 0);
+        } else {
+          val = Number(getRollFn(stageId, entry.overrideKey, idx, st)) || 0;
+        }
 
         if (stars > 0 && st.sid !== "all_skills_flat" && st.sid !== "socketed_flat" && st.sid !== "attacks_per_second_base") {
           val = Math.round(val * starMult * 10) / 10;
@@ -147,57 +253,70 @@ window.PoBEngine = (function () {
         if (st.sid === "attacks_per_second_base") {
           raw.attacks_per_second_base = Math.max(raw.attacks_per_second_base, val);
           if (!sources.attacks_per_second_base) sources.attacks_per_second_base = [];
-          sources.attacks_per_second_base.push({ value: val, source: srcType, name: itemLabel });
+          sources.attacks_per_second_base.push({ value: val, source: srcType, name: itemLabel, origin: "documented" });
         } else {
-          add(st.sid, val, srcType, itemLabel);
+          add(st.sid, val, srcType, itemLabel, "documented");
         }
       });
 
-      if (keepEnhancements && typeof getSocketsFn === "function") {
-        const sockArr = getSocketsFn(stageId, entry.overrideKey) || [];
-        for (const gemKey of sockArr) {
-          const gem = window.SOCKET_GEMS[gemKey];
-          if (gem && gem.stats) {
-            for (const [sid, v] of Object.entries(gem.stats)) {
-              add(sid, v, "Socket", `${gem.label.split(" ")[0]} em ${item.name}`);
-            }
+      let sockArr = [];
+      if (isSwapped && Array.isArray(sw.sockets)) {
+        sockArr = sw.sockets;
+      } else if (keepEnhancements && typeof getSocketsFn === "function") {
+        sockArr = getSocketsFn(stageId, entry.overrideKey) || [];
+      }
+      for (const gemKey of sockArr) {
+        const gem = window.SOCKET_GEMS[gemKey];
+        if (gem && gem.stats) {
+          for (const [sid, v] of Object.entries(gem.stats)) {
+            add(sid, v, "Socket", `${gem.name || gem.label.split(" ")[0]} · ${item.name}`, "documented");
           }
         }
       }
     }
 
-    // 2. Relíquias
-    for (const rel of (relics || [])) {
+    // 2. Relíquias (suporta overrideSwap de relic:i)
+    const effectiveRelics = (relics || []).map((r, i) => {
+      const sw = swapMap.get(`relic:${i}`);
+      return sw ? sw.item : r;
+    });
+    for (const [k, sw] of swapMap.entries()) {
+      if (k.startsWith("relic:")) {
+        const idx = Number(k.split(":")[1]);
+        if (idx >= effectiveRelics.length && sw.item) effectiveRelics[idx] = sw.item;
+      }
+    }
+    for (const rel of effectiveRelics) {
       if (!rel || rel.rarity === "empty" || rel.rarity === "locked") continue;
       for (const line of (rel.stats || [])) {
         const l = line.toLowerCase();
         const m = line.match(/([+-]?\d+(?:\.\d+)?)(%?)/);
         if (!m) continue;
         const val = parseFloat(m[1]);
-        if (l.includes("life steal") || l.includes("life stolen")) add("life_stolen_per_hit_percent", val, "Relic", rel.name);
-        else if (l.includes("mana steal") || l.includes("mana stolen")) add("mana_stolen_per_hit_percent", val, "Relic", rel.name);
-        else if (l.includes("crushing blow")) add("crushing_blow_chance_percent", val, "Relic", rel.name);
-        else if (l.includes("deadly blow")) add("deadly_blow_chance_percent", val, "Relic", rel.name);
-        else if (l.includes("attack speed")) add("attack_speed_percent", val, "Relic", rel.name);
-        else if (l.includes("movement speed")) add("movement_speed_percent", val, "Relic", rel.name);
-        else if (l.includes("all resist")) add("all_resist_percent", val, "Relic", rel.name);
-        else if (l.includes("damage reduction")) add("reduced_physical_dmg_taken_percent", val, "Relic", rel.name);
-        else if (l.includes("physical") && l.includes("damage")) add("enhanced_dmg_percent", val, "Relic", rel.name);
-        else if (l.includes("critical") && l.includes("chance")) add("critical_strike_chance_percent", val, "Relic", rel.name);
-        else if (l.includes("critical") && l.includes("damage")) add("critical_strike_dmg_percent", val, "Relic", rel.name);
-        else if (l.includes("strength")) add("strength_flat", val, "Relic", rel.name);
-        else if (l.includes("vitality")) add("vitality_flat", val, "Relic", rel.name);
-        else if (l.includes("all skill")) add("all_skills_flat", val, "Relic", rel.name);
+        if (l.includes("life steal") || l.includes("life stolen")) add("life_stolen_per_hit_percent", val, "Relic", rel.name, "documented");
+        else if (l.includes("mana steal") || l.includes("mana stolen")) add("mana_stolen_per_hit_percent", val, "Relic", rel.name, "documented");
+        else if (l.includes("crushing blow")) add("crushing_blow_chance_percent", val, "Relic", rel.name, "documented");
+        else if (l.includes("deadly blow")) add("deadly_blow_chance_percent", val, "Relic", rel.name, "documented");
+        else if (l.includes("attack speed")) add("attack_speed_percent", val, "Relic", rel.name, "documented");
+        else if (l.includes("movement speed")) add("movement_speed_percent", val, "Relic", rel.name, "documented");
+        else if (l.includes("all resist")) add("all_resist_percent", val, "Relic", rel.name, "documented");
+        else if (l.includes("damage reduction")) add("reduced_physical_dmg_taken_percent", val, "Relic", rel.name, "documented");
+        else if (l.includes("physical") && l.includes("damage")) add("enhanced_dmg_percent", val, "Relic", rel.name, "documented");
+        else if (l.includes("critical") && l.includes("chance")) add("critical_strike_chance_percent", val, "Relic", rel.name, "documented");
+        else if (l.includes("critical") && l.includes("damage")) add("critical_strike_dmg_percent", val, "Relic", rel.name, "documented");
+        else if (l.includes("strength")) add("strength_flat", val, "Relic", rel.name, "documented");
+        else if (l.includes("vitality")) add("vitality_flat", val, "Relic", rel.name, "documented");
+        else if (l.includes("all skill")) add("all_skills_flat", val, "Relic", rel.name, "documented");
       }
     }
 
-    for (const buff of buffs) {
-      for (const { sid, value } of buff.stats) add(sid, value, "Buff", `${buff.name} · ${buff.source}`);
+    for (const buff of (buffs || [])) {
+      for (const { sid, value } of buff.stats) add(sid, value, "Buff", `${buff.name} · ${buff.source}`, "manual");
     }
 
     for (const passive of (passives || [])) {
       const pName = `${passive.name} (Lv ${passive.level})`;
-      for (const { sid, value } of passive.stats) add(sid, value, "Passive", pName);
+      for (const { sid, value } of passive.stats) add(sid, value, "Passive", pName, "documented");
     }
 
     const augList = Array.isArray(augments) && augments.length
@@ -216,7 +335,7 @@ window.PoBEngine = (function () {
         if (!Number.isFinite(val) || val === 0) return;
         const isPct = rawStr.includes("%");
         const sid = (isPct ? AUGMENT_PCT_STATS : AUGMENT_FLAT_STATS)[label.trim().toLowerCase()];
-        if (sid) add(sid, val, "Augment", augName);
+        if (sid) add(sid, val, "Augment", augName, "documented");
       });
     }
 
@@ -240,85 +359,92 @@ window.PoBEngine = (function () {
             subtreeDmgPct += val;
             parts.push(`+${val}% Skill Dmg`);
           } else if (k === "physical_skill_damage") {
-            add("enhanced_dmg_percent", val, "Pentagram", label);
+            add("enhanced_dmg_percent", val, "Pentagram", label, "documented");
             parts.push(`+${val}% Phys Dmg`);
           } else if (/^(arcane|fire|cold|lightning|poison|magic|elemental)_skill_damage$/.test(k)) {
             const el = k.replace("_skill_damage", "");
             if (el === "elemental") {
-              for (const t of ["fire", "cold", "lightning", "arcane"]) add(`${t}_skill_dmg_percent`, val, "Pentagram", label);
+              for (const t of ["fire", "cold", "lightning", "arcane"]) add(`${t}_skill_dmg_percent`, val, "Pentagram", label, "documented");
             } else {
-              add(`${el}_skill_dmg_percent`, val, "Pentagram", label);
+              add(`${el}_skill_dmg_percent`, val, "Pentagram", label, "documented");
             }
             parts.push(`+${val}% ${el} Dmg`);
-          } else if (k === "crit_chance" || k === "spell_crit_chance") {
-            add("critical_strike_chance_percent", val, "Pentagram", label);
+          } else if (k === "crit_chance") {
+            add("critical_strike_chance_percent", val, "Pentagram", label, "documented");
             parts.push(`+${val}% Crit`);
-          } else if (k === "crit_damage" || k === "spell_crit_damage") {
-            add("critical_strike_dmg_percent", val, "Pentagram", label);
+          } else if (k === "spell_crit_chance") {
+            add("spell_crit_chance_percent", val, "Pentagram", label, "documented");
+            parts.push(`+${val}% Spell Crit`);
+          } else if (k === "crit_damage") {
+            add("critical_strike_dmg_percent", val, "Pentagram", label, "documented");
             parts.push(`+${val}% Crit Dmg`);
+          } else if (k === "spell_crit_damage") {
+            add("spell_crit_dmg_percent", val, "Pentagram", label, "documented");
+            parts.push(`+${val}% Spell Crit Dmg`);
           } else if (k === "increased_attack_speed") {
-            add("attack_speed_percent", val, "Pentagram", label);
+            add("attack_speed_percent", val, "Pentagram", label, "documented");
             parts.push(`+${val}% IAS`);
           } else if (k === "skill_attack_speed_more") {
             skillMoreIasPct += val;
             parts.push(`+${val}% More IAS`);
           } else if (k === "faster_cast_rate") {
-            add("faster_cast_rate_percent", val, "Pentagram", label);
+            add("faster_cast_rate_percent", val, "Pentagram", label, "documented");
             parts.push(`+${val}% FCR`);
           } else if (k === "cooldown_reduction_pct") {
-            add("cooldown_recovery_percent", val, "Pentagram", label);
+            add("cooldown_recovery_percent", val, "Pentagram", label, "documented");
             parts.push(`+${val}% CDR`);
           } else if (k === "movement_speed") {
-            add("movement_speed_percent", val, "Pentagram", label);
+            add("movement_speed_percent", val, "Pentagram", label, "documented");
             parts.push(`+${val}% MS`);
           } else if (k === "attack_rating_pct") {
-            add("attack_rating_percent", val, "Pentagram", label);
+            add("attack_rating_percent", val, "Pentagram", label, "documented");
             parts.push(`+${val}% AR`);
           } else if (k === "all_damage_taken_reduced_pct") {
-            add("reduced_all_dmg_taken_percent", val, "Pentagram", label);
+            add("reduced_all_dmg_taken_percent", val, "Pentagram", label, "documented");
             parts.push(`+${val}% DR`);
           } else if (k === "extra_damage_stunned") {
-            add("extra_dmg_to_stunned_percent", val, "Pentagram", label);
+            add("extra_dmg_to_stunned_percent", val, "Pentagram", label, "documented");
             parts.push(`+${val}% vs Stunned`);
           } else if (k === "extra_damage_bleeding") {
-            add("extra_dmg_to_bleeding_percent", val, "Pentagram", label);
+            add("extra_dmg_to_bleeding_percent", val, "Pentagram", label, "documented");
             parts.push(`+${val}% vs Bleeding`);
           } else if (k === "extra_damage_burning") {
-            add("extra_dmg_to_burning_percent", val, "Pentagram", label);
+            add("extra_dmg_to_burning_percent", val, "Pentagram", label, "documented");
             parts.push(`+${val}% vs Burning`);
           } else if (k === "extra_damage_poisoned") {
-            add("extra_dmg_to_poisoned_percent", val, "Pentagram", label);
+            add("extra_dmg_to_poisoned_percent", val, "Pentagram", label, "documented");
             parts.push(`+${val}% vs Poisoned`);
           } else if (k === "extra_damage_bosses" && (cfg.enemyType === "boss" || cfg.enemyType === "uber")) {
-            add("combat_damage_percent", val, "Pentagram", label);
+            add("combat_damage_percent", val, "Pentagram", label, "documented");
             parts.push(`+${val}% vs Boss`);
           } else if (k === "armor_break" || k === "physical_break") {
-            add("target_defense_ignored_percent", val, "Pentagram", label);
+            add("target_defense_ignored_percent", val, "Pentagram", label, "documented");
             parts.push(`+${val}% Armor Break`);
           } else if (/^(arcane|fire|cold|lightning|poison)_break$/.test(k)) {
             const el = k.replace("_break", "");
-            add(`enemy_${el}_resist_percent`, val, "Pentagram", label);
+            add(`enemy_${el}_resist_percent`, val, "Pentagram", label, "documented");
             parts.push(`-${val}% Enemy ${el} Res`);
           } else if (k === "elemental_break") {
-            add("enemy_all_resist_percent", val, "Pentagram", label);
+            add("enemy_all_resist_percent", val, "Pentagram", label, "documented");
             parts.push(`-${val}% Enemy Elem Res`);
           }
         }
         pentagramSources.push({
           value: parts.length ? parts.join(", ") : `${sub.pts}/${sub.max}`,
           source: "Pentagram",
-          name: `${sub.name} (${sub.pts}/${sub.max})`
+          name: `${sub.name} (${sub.pts}/${sub.max})`,
+          origin: "documented"
         });
       }
     }
 
     function getSources(sids, extraRows = []) {
       const out = [];
-      for (const sid of sids) {
+      for (const sid of (sids || [])) {
         if (sources[sid]) out.push(...sources[sid]);
       }
-      for (const er of extraRows) {
-        if (er.value) out.push(er);
+      for (const er of (extraRows || [])) {
+        if (er && er.value !== undefined && er.value !== null && er.value !== 0) out.push(er);
       }
       return out;
     }
@@ -349,7 +475,7 @@ window.PoBEngine = (function () {
     const effPoison = clampR(g("poison_resist_percent"), g("max_poison_resist_percent"));
     const avgEffRes = Math.round((effArcane + effFire + effCold + effLight + effPoison) / 5);
 
-    // 6. Ofensivos + Cálculo REAL da Main Skill Selecionada
+    // 6. Ofensivos + Cálculo REAL da Main Skill Selecionada (S10 Rules)
     const allSkills = g("all_skills_flat") + g("all_skills_flat_class");
     const physSkills = g("physical_skills_flat") + g("melee_skills_flat");
     const ed = Math.round(g("enhanced_dmg_percent") + g("enhanced_dmg_based_on_level_percent") * charLvl + g("physical_dmg_percent") + g("physical_skill_dmg_percent"));
@@ -359,8 +485,11 @@ window.PoBEngine = (function () {
     const fcr = Math.round(g("faster_cast_rate_percent") + g("total_faster_cast_rate_percent"));
     const cdr = Math.round(g("cooldown_recovery_percent"));
     const moveSpeed = Math.round(g("movement_speed_percent") + fcr * (g("faster_cast_rate_percent_converted_to_movement_speed_percent") / 100));
-    const crit = Math.round(g("critical_strike_chance_percent") + g("crit_chance_percent"));
+    const rawCrit = Math.round((g("critical_strike_chance_percent") + g("crit_chance_percent")) * 10) / 10;
+    const crit = Math.min(CRIT_CAP_PCT, Math.max(0, rawCrit));
     const critDmg = Math.round(g("critical_strike_dmg_percent") + g("crit_dmg_percent"));
+    const spellCrit = Math.min(CRIT_CAP_PCT, Math.max(0, Math.round(g("spell_crit_chance_percent") * 10) / 10));
+    const spellCritDmg = Math.round(150 + g("spell_crit_dmg_percent"));
     const deadlyChance = Math.round(g("deadly_blow_chance_percent"));
     const deadlyDmg = 35 + Math.round(g("deadly_blow_dmg_percent"));
     const crushing = Math.round(g("crushing_blow_chance_percent"));
@@ -373,7 +502,7 @@ window.PoBEngine = (function () {
     const manaRegen = Math.round(g("mana_per_second_flat") * Math.max(0, 1 + manaReplenishPct / 100) * 10) / 10;
     const dodge = Math.round(g("dodge_chance_percent") * 10) / 10;
 
-    // Resolver Main Skill (nível efetivo, multiplicador, sinergias, tipo de dano e velocidade)
+    // Resolver Main Skill
     let skillName = "Basic Attack";
     let skillEffLvl = 1;
     let skillDmgType = "Physical";
@@ -384,6 +513,10 @@ window.PoBEngine = (function () {
     let synergyBonusPct = 0;
     let speedScaler = "aps";
     let orbitalDamagePct = 0;
+    let baseCooldown = 0;
+    let projectilesEmitted = null;
+    let dpsCoverage = { hasDot: false, hasSummon: false, hasProc: false };
+    let isPhysicalTagged = true; // Basic Attack é sempre Physical
     const skillSources = [];
 
     if (mainSkillInfo && mainSkillInfo.name) {
@@ -391,18 +524,31 @@ window.PoBEngine = (function () {
       const meta = mainSkillInfo.meta;
       skillDmgType = (meta?.damageType && meta.damageType[0]) || "Physical";
       speedScaler = meta?.speedScaler || "aps";
-      if (meta?.tags?.includes("Orbital")) {
+      baseCooldown = Number(meta?.cooldown) || 0;
+      const tags = meta?.tags || [];
+      isPhysicalTagged = tags.some(t => String(t).toLowerCase() === "physical") || skillDmgType === "Physical";
+
+      if (tags.includes("Orbital")) {
         orbitalDamagePct = g("orbiting_skill_dmg_percent");
-        if (meta.tags.includes("Spell")) orbitalDamagePct += g("orbital_spell_dmg_percent");
+        if (tags.includes("Spell")) orbitalDamagePct += g("orbital_spell_dmg_percent");
       }
 
       const elemSkillKey = `${skillDmgType.toLowerCase()}_skills_flat`;
       const extraSk = allSkills + (skillDmgType === "Physical" ? physSkills : g(elemSkillKey));
       skillEffLvl = Math.max(1, (mainSkillInfo.baseLvl || 1) + extraSk);
-      skillSources.push({ value: mainSkillInfo.baseLvl || 1, source: "Skill", name: `${skillName} (Alocado)` });
-      if (extraSk > 0) skillSources.push({ value: extraSk, source: "Gear", name: `+All / ${skillDmgType} Skills` });
+      skillSources.push({ value: mainSkillInfo.baseLvl || 1, source: "Skill", name: `${skillName} (Allocated)`, origin: "manual" });
+      if (extraSk > 0) skillSources.push({ value: extraSk, source: "Gear", name: `+All / ${skillDmgType} Skills`, origin: "documented" });
 
-      const damage = window.SkillScaling.directDamage(meta, skillEffLvl);
+      if (window.SkillScaling?.detectCoverage) {
+        const cov = window.SkillScaling.detectCoverage(meta);
+        dpsCoverage = { hasDot: cov.hasDot, hasSummon: cov.hasSummon, hasProc: cov.hasProc };
+        if (cov.projectilesEmitted) {
+          const pv = window.SkillScaling.effectValue(cov.projectilesEmitted, skillEffLvl);
+          if (Number.isFinite(pv) && pv > 0) projectilesEmitted = Math.round(pv * 10) / 10;
+        }
+      }
+
+      const damage = window.SkillScaling?.directDamage ? window.SkillScaling.directDamage(meta, skillEffLvl) : null;
       if (damage) {
         skillDamageKnown = true;
         if (damage.multiplier) skillMultPct = damage.multiplier.value;
@@ -410,11 +556,12 @@ window.PoBEngine = (function () {
           skillFlatDmg = damage.flat.value;
           skillHasFlatDamage = true;
         }
-        for (const component of [damage.multiplier, damage.flat].filter(Boolean)) {
+        for (const component of (damage.components || [damage.multiplier, damage.flat]).filter(Boolean)) {
           skillSources.push({
-            value: component.value,
+            value: Math.round(component.value * 10) / 10,
             source: "Main Skill",
-            name: `${skillName} Lv ${skillEffLvl} (${component.effect.desc})`
+            name: `${skillName} Lv ${skillEffLvl} (${component.effect.desc})`,
+            origin: "documented"
           });
         }
       }
@@ -424,16 +571,23 @@ window.PoBEngine = (function () {
           if (sy.pts > 0 && sy.perLvl > 0) {
             const b = Math.round(sy.pts * sy.perLvl);
             synergyBonusPct += b;
-            skillSources.push({ value: b, source: "Synergy", name: `${sy.name} (Lv ${sy.pts} × ${sy.perLvl}%)` });
+            skillSources.push({ value: b, source: "Synergy", name: `${sy.name} (Lv ${sy.pts} × ${sy.perLvl}%)`, origin: "documented" });
           }
         }
       }
 
       if (subtreeDmgPct > 0) {
-        skillSources.push({ value: subtreeDmgPct, source: "Pentagram", name: `Sub-Skill Damage Bonus (+${subtreeDmgPct}%)` });
+        skillSources.push({ value: subtreeDmgPct, source: "Pentagram", name: `Sub-Skill Damage (+${subtreeDmgPct}%)`, origin: "documented" });
       }
     }
 
+    // Hits per Use (ordem: manual -> documentado -> assumido 1)
+    const manualHits = mainSkillInfo?.manualHitsPerUse;
+    const hitsResolved = resolveHitsPerUse(mainSkillInfo, manualHits);
+    const hitsPerUse = hitsResolved.value;
+    const hitsPerUseSource = hitsResolved.source;
+
+    // Condições do inimigo
     const conditions = [
       ["enemyBleeding", "Bleeding", "extra_dmg_to_bleeding_percent"],
       ["enemyBleeding", "Bleeding", "extra_physical_dmg_to_bleeding_percent", "Physical"],
@@ -448,70 +602,128 @@ window.PoBEngine = (function () {
     for (const [flag, condition, stat, damageType] of conditions) {
       if (!cfg[flag] || (damageType && damageType.toLowerCase() !== skillDmgType.toLowerCase())) continue;
       for (const source of sources[stat] || []) {
-        add("cond_bonus", source.value, source.source, `${source.name} · Enemy ${condition}`);
+        add("cond_bonus", source.value, source.source, `${source.name} · Enemy ${condition}`, source.origin);
       }
     }
     const condBonusPct = g("cond_bonus") + g("combat_damage_percent");
 
-    // Defesa do Inimigo (Enemy Preset)
-    const enemy = window.ENEMY_PRESETS[cfg.enemyType] || window.ENEMY_PRESETS.boss;
+    // Defesas do alvo (presets marcados como estimativa + overrides por elemento)
+    const targetDef = resolveTargetDefenses(cfg);
     const isPhysical = skillDmgType === "Physical";
     const weaponAvg = g("attack_dmg_base") + (g("min_weapon_damage_flat") + g("max_weapon_damage_flat")) / 2 + g("attack_dmg_based_on_level_flat") * charLvl;
     const flatPhys = g("additive_physical_dmg_flat") + g("physical_dmg_flat");
 
+    // Frequência de uso (APS/FCR + limite de Cooldown com Skill Haste)
     let rate = Math.max(0.4, g("attacks_per_second_base") * (1 + Math.max(-50, ias + totalIas) / 100) * (1 + skillMoreIasPct / 100));
+    let rateSource = "aps";
     if (speedScaler === "fcr") {
       rate = Math.max(0.5, 1.4 * (1 + Math.max(0, fcr) / 100));
+      rateSource = "fcr";
+    }
+    let effCooldown = 0;
+    if (baseCooldown > 0) {
+      effCooldown = Math.round((baseCooldown / (1 + Math.max(0, cdr) / 100)) * 100) / 100;
+      const cdRate = 1 / Math.max(0.1, effCooldown);
+      if (cdRate < rate) {
+        rate = cdRate;
+        rateSource = "cooldown";
+      }
     }
 
-    let avgHit = 0;
+    // Regra S10 de Crítico: 95% cap; padrão só se aplica a Basic Attack ou tag Physical
+    const critEligible = isPhysicalTagged;
+    const effCritChance = critEligible ? crit : spellCrit;
+    const effCritDmg = critEligible ? critDmg : spellCritDmg;
+    const critMult = 1 + (effCritChance / 100) * Math.max(0, (effCritDmg / 100) - 1);
+
+    let avgHitBeforeDef = 0;
+    let avgHitAfterDef = 0;
+    let effTargetMitPct = 0;
+
     if (isPhysical) {
-      const effPhysMit = Math.max(0, enemy.physMit * (1 - Math.min(100, ignoreDef) / 100) * (cfg.enemyArmorBreak && crushing > 0 ? 0.5 : 1));
-      avgHit =
-        (weaponAvg + flatPhys + skillFlatDmg) *
+      // Crushing Blow: até 5 stacks x 10% = 50% Armor Break (S10)
+      const cbStacks = cfg.enemyArmorBreak && crushing > 0 ? Math.max(0, Math.min(5, Number(cfg.crushingBlowStacks ?? 5))) : 0;
+      const cbArmorBreakPct = cbStacks * 10;
+      const totalArmorBreakPct = Math.min(100, ignoreDef + cbArmorBreakPct);
+      const effPhysMit = Math.max(0, (targetDef.physMitPct / 100) * (1 - totalArmorBreakPct / 100));
+      effTargetMitPct = Math.round(effPhysMit * 1000) / 10;
+
+      // Fórmula S10: (Base Weapon * (1 + ED%) + Flat Phys + Skill Flat) * AttackDmg * SkillMult * Synergy * Subtree * STR * Crit * Deadly * Cond
+      const basePhysWithEd = weaponAvg * (1 + ed / 100) + flatPhys + skillFlatDmg;
+      avgHitBeforeDef =
+        basePhysWithEd *
         (skillMultPct / 100) *
         (1 + synergyBonusPct / 100) *
         (1 + subtreeDmgPct / 100) *
-        (1 + (ed + attackDmgPct + orbitalDamagePct + condBonusPct) / 100) *
+        (1 + (attackDmgPct + orbitalDamagePct + condBonusPct) / 100) *
         (1 + totalStr * 0.008) *
-        (1 + Math.min(1, crit / 100) * (Math.max(100, critDmg) / 100 - 1)) *
-        (1 + Math.min(1, deadlyChance / 100) * (deadlyDmg / 100)) *
-        (1 - effPhysMit);
+        critMult *
+        (1 + Math.min(1, deadlyChance / 100) * (deadlyDmg / 100));
+      avgHitAfterDef = avgHitBeforeDef * (1 - effPhysMit);
     } else {
       const elemKey = skillDmgType.toLowerCase();
       const elemPct = g(`${elemKey}_skill_dmg_percent`) + g("magic_skill_dmg_percent");
       const elemFlat = g(`${elemKey}_skill_dmg_flat`) + g("magic_skill_dmg_flat") + g(`additive_${elemKey}_dmg_flat`);
       const enemyPen = g(`enemy_${elemKey}_resist_percent`) + g("enemy_all_resist_percent");
-      const effEnemyRes = Math.max(-50, enemy.elemRes - enemyPen);
-      avgHit =
+      const baseTargetRes = targetDef.resByElem[elemKey] ?? targetDef.resByElem.fire ?? 35;
+      const effEnemyRes = Math.max(-50, baseTargetRes - enemyPen);
+      effTargetMitPct = Math.round(effEnemyRes * 10) / 10;
+
+      avgHitBeforeDef =
         ((skillHasFlatDamage ? skillFlatDmg : 60) + elemFlat) *
         (skillMultPct / 100) *
         (1 + synergyBonusPct / 100) *
         (1 + subtreeDmgPct / 100) *
         (1 + (elemPct + orbitalDamagePct + condBonusPct) / 100) *
         (1 + totalInt * 0.009) *
-        (1 + Math.min(1, crit / 100) * (Math.max(100, critDmg) / 100 - 1)) *
-        (1 - effEnemyRes / 100);
+        critMult;
+      avgHitAfterDef = avgHitBeforeDef * (1 - effEnemyRes / 100);
     }
 
-    const estDps = Math.max(1, Math.round(avgHit * rate));
-    avgHit = Math.max(1, Math.round(avgHit));
+    const dpsAvailable = Boolean(skillDamageKnown);
+    const avgHitBeforeDefRounded = dpsAvailable ? Math.max(0, Math.round(avgHitBeforeDef)) : 0;
+    const avgHitRounded = dpsAvailable ? Math.max(0, Math.round(avgHitAfterDef)) : 0;
+    // DPS direto = dano médio por acerto × acertos por uso × usos por segundo. Zero acertos => 0 DPS!
+    const estDps = !dpsAvailable
+      ? 0
+      : (hitsPerUse === 0 ? 0 : Math.round(avgHitAfterDef * hitsPerUse * rate));
 
-    // 7. Vida, Mana e eHP
+    // 7. Vida, Mana e eHP (por tipo de dano)
     const hp = Math.round((g("life_flat") + g("life_based_on_level_flat") * charLvl + totalVit * 18) * (1 + g("life_percent") / 100));
     const mana = Math.round((g("mana_flat") + g("mana_based_on_level_flat") * charLvl + totalEnergy * 6) * (1 + g("mana_percent") / 100));
     const dr = Math.round(g("reduced_physical_dmg_taken_percent") + g("reduced_all_dmg_taken_percent") + g("dmg_reduction_percent"));
     const magicDr = Math.round(g("reduced_magic_dmg_taken_percent") + g("reduced_all_dmg_taken_percent"));
     const armorMit = Math.min(0.75, totalArmor / (totalArmor + 3500));
     const drMit = Math.min(0.75, Math.max(0, dr) / 100);
+    const magicDrMit = Math.min(0.75, Math.max(0, magicDr) / 100);
+
     const physFactor = 1 / Math.max(0.18, (1 - armorMit) * (1 - drMit));
-    const elemFactor = 1 / Math.max(0.2, (1 - avgEffRes / 100) * (1 - Math.min(0.75, magicDr / 100)));
-    const estEhp = Math.round(hp * ((physFactor + elemFactor) / 2));
+    const calcElemEhp = resVal => Math.round(hp / Math.max(0.2, (1 - resVal / 100) * (1 - magicDrMit)));
+    const ehpByType = {
+      physical: Math.round(hp * physFactor),
+      arcane: calcElemEhp(effArcane),
+      fire: calcElemEhp(effFire),
+      cold: calcElemEhp(effCold),
+      lightning: calcElemEhp(effLight),
+      poison: calcElemEhp(effPoison)
+    };
+    const avgElemEhp = (ehpByType.arcane + ehpByType.fire + ehpByType.cold + ehpByType.lightning + ehpByType.poison) / 5;
+    const estEhp = Math.round((ehpByType.physical + avgElemEhp) / 2);
+    ehpByType.average = estEhp;
 
     return {
       raw, sources, getSources, diffPenalty, charLvl, incPts: inc.points, resCap: baseCap,
-      skillName, skillEffLvl, skillDmgType, skillMultPct, skillDamageKnown, synergyBonusPct, skillSources, subskillPts, pentagramSources, avgHit,
-      enemyLabel: enemy.label,
+      skillName, skillEffLvl, skillDmgType, skillMultPct, skillDamageKnown, dpsAvailable,
+      synergyBonusPct, skillSources, subskillPts, pentagramSources,
+      hitsPerUse, hitsPerUseSource, projectilesEmitted, dpsCoverage,
+      avgHitBeforeDef: avgHitBeforeDefRounded,
+      avgHit: avgHitRounded,
+      estDps,
+      rateSource, effCooldown, baseCooldown,
+      critEligible, critCapPct: CRIT_CAP_PCT, rawCrit, effCritChance, effCritDmg,
+      enemyLabel: targetDef.presetLabel,
+      targetDef,
+      effTargetMitPct,
       totalStr, totalDex, totalInt, totalVit, totalEnergy, totalArmor, totalAR,
       armorMitPct: Math.round(armorMit * 100),
       aps: Number(rate.toFixed(2)),
@@ -523,9 +735,9 @@ window.PoBEngine = (function () {
       mf: Math.round(g("magic_find_percent") + g("magic_find_based_on_level_percent") * charLvl),
       gf: Math.round(g("extra_gold_from_kills_percent") + g("gold_find_percent")),
       effArcane, effFire, effCold, effLight, effPoison, avgEffRes,
-      hp, mana, estDps, estEhp
+      hp, mana, estEhp, ehpByType
     };
   }
 
-  return { compute };
+  return { compute, resolveHitsPerUse, resolveTargetDefenses, CRIT_CAP_PCT };
 })();

@@ -11,29 +11,34 @@
   <div id="home-screen" class="home-screen active">
     <div class="home-center">
       <div class="home-toolbar">
-        <button type="button" id="bm-new" class="pob-btn gold">New</button>
-        <button type="button" id="bm-open" class="pob-btn" disabled>Open</button>
-        <button type="button" id="bm-copy" class="pob-btn" disabled>Copy</button>
-        <button type="button" id="bm-rename" class="pob-btn" disabled>Rename</button>
-        <button type="button" id="bm-delete" class="pob-btn danger" disabled>Delete</button>
+        <button type="button" id="bm-new" class="pob-btn gold" data-i18n="bm.new">Novo</button>
+        <button type="button" id="bm-open" class="pob-btn" data-i18n="bm.open" disabled>Abrir</button>
+        <button type="button" id="bm-copy" class="pob-btn" data-i18n="bm.copy" disabled>Duplicar</button>
+        <button type="button" id="bm-rename" class="pob-btn" data-i18n="bm.rename" disabled>Renomear</button>
+        <button type="button" id="bm-delete" class="pob-btn danger" data-i18n="bm.delete" disabled>Excluir</button>
+        <button type="button" id="bm-compare" class="pob-btn" data-i18n="bm.compare">⚖️ Comparar Builds</button>
         <select id="bm-sort" class="pob-select" style="margin-left:auto;">
-          <option value="name">Sort by Name</option>
-          <option value="edited">Sort by Last Edited</option>
-          <option value="level">Sort by Level</option>
-          <option value="class">Sort by Class</option>
+          <option value="name" data-i18n="bm.sort.name">Ordenar por Nome</option>
+          <option value="edited" data-i18n="bm.sort.edited">Ordenar por Edição</option>
+          <option value="level" data-i18n="bm.sort.level">Ordenar por Nível</option>
+          <option value="class" data-i18n="bm.sort.class">Ordenar por Classe</option>
         </select>
       </div>
       <div class="home-search-row">
-        <input type="text" id="bm-search" class="pob-input" style="width:100%;" placeholder="Search: (ex: butcher, amazon, level 100...)" />
+        <input type="text" id="bm-search" class="pob-input" style="width:100%;" data-i18n-ph="bm.search.ph" placeholder="Buscar: (ex: butcher, amazon, level 100...)" />
       </div>
-      <div class="home-list-head">Builds ▸</div>
+      <div class="home-list-head" data-i18n="bm.builds">Builds ▸</div>
       <div id="bm-list" class="home-list"></div>
     </div>
 
     <div class="home-bottom-left">
+      <div class="pref-row">
+        <button type="button" class="pob-btn mini js-theme-toggle" style="flex:1;">🌙 Escuro</button>
+        <button type="button" class="pob-btn mini js-lang-toggle" style="flex:1;">🇧🇷 PT-BR</button>
+      </div>
       <div class="side-update-row">
-        <button type="button" id="home-check-update" class="pob-btn mini" style="flex:1;">🔄 Check Update</button>
-        <span id="home-version-lbl" class="muted" style="font-size:10.5px;">v1.5.0</span>
+        <button type="button" id="home-check-update" class="pob-btn mini" style="flex:1;" data-i18n="side.checkUpdate">🔄 Check Update</button>
+        <span id="home-version-lbl" class="muted" style="font-size:10.5px;">v1.6.0</span>
       </div>
       <div id="home-update-msg" class="update-msg"></div>
     </div>
@@ -44,10 +49,10 @@
   <!-- TOP BAR ESTILO PoB -->
   <header class="pob-topbar">
     <div class="top-left">
-      <button type="button" id="btn-back-builds" class="pob-btn">&lt;&lt; Back</button>
-      <button type="button" id="btn-save-build" class="pob-btn">Save</button>
-      <button type="button" id="btn-save-as" class="pob-btn">Save As</button>
-      <span class="top-label">Current build:</span>
+      <button type="button" id="btn-back-builds" class="pob-btn" data-i18n="top.back">&lt;&lt; Voltar</button>
+      <button type="button" id="btn-save-build" class="pob-btn" data-i18n="top.save">Salvar</button>
+      <button type="button" id="btn-save-as" class="pob-btn" data-i18n="top.saveAs">Salvar Como</button>
+      <span class="top-label" data-i18n="top.currentBuild">Build atual:</span>
       <input type="text" id="build-name-input" class="pob-input name-input" value="Unnamed build" />
     </div>
 
@@ -55,18 +60,20 @@
       <span class="pts-pill" id="top-skill-pts">Skills: 0 / 100</span>
       <span class="pts-pill gold" id="top-inc-pts">Inc: 0</span>
       <div class="lvl-box">
-        <span>Level:</span>
+        <span data-i18n="top.level">Nível:</span>
         <input type="number" id="char-level" class="pob-input lvl-input" value="100" min="1" max="100" />
         <button type="button" id="lvl-plus" class="pob-btn mini">+</button>
         <button type="button" id="lvl-minus" class="pob-btn mini">−</button>
       </div>
       <select id="class-select" class="pob-select" title="Selecionar Classe"></select>
       <select id="diff-select" class="pob-select" title="Dificuldade (Penalidade de Resistência)">
-        <option value="0">Normal (0% Res)</option>
-        <option value="-25">Nightmare (-25%)</option>
-        <option value="-50" selected>Hell (-50%)</option>
-        <option value="-75">Inferno (-75%)</option>
+        <option value="0" data-i18n="top.diff.normal">Normal (0% Res)</option>
+        <option value="-25" data-i18n="top.diff.nightmare">Nightmare (-25%)</option>
+        <option value="-50" selected data-i18n="top.diff.hell">Hell (-50%)</option>
+        <option value="-75" data-i18n="top.diff.inferno">Inferno (-75%)</option>
       </select>
+      <button type="button" class="pob-btn mini js-theme-toggle" title="Tema">🌙 Escuro</button>
+      <button type="button" class="pob-btn mini js-lang-toggle" title="Idioma">🇧🇷 PT-BR</button>
     </div>
   </header>
 
@@ -75,22 +82,31 @@
     <aside class="pob-sidebar">
       <div class="side-nav-group">
         <div class="side-row-3">
-          <button type="button" id="btn-io-open" class="pob-btn mini">Import/Exp</button>
-          <button type="button" class="pob-btn mini nav-tab" data-view="view-config">Config</button>
-          <button type="button" class="pob-btn mini nav-tab" data-view="view-codex">Codex</button>
+          <button type="button" id="btn-io-open" class="pob-btn mini" data-i18n="nav.io">Import/Exp</button>
+          <button type="button" class="pob-btn mini nav-tab" data-view="view-config" data-i18n="nav.config">Config</button>
+          <button type="button" class="pob-btn mini nav-tab" data-view="view-codex" data-i18n="nav.codex">Codex</button>
         </div>
         <div class="side-row-4">
-          <button type="button" class="pob-btn nav-tab active" data-view="view-tree">Tree</button>
-          <button type="button" class="pob-btn nav-tab" data-view="view-skills">Skills</button>
-          <button type="button" class="pob-btn nav-tab" data-view="view-items">Items</button>
-          <button type="button" class="pob-btn nav-tab" data-view="view-calcs">Calcs</button>
+          <button type="button" class="pob-btn nav-tab active" data-view="view-tree" data-i18n="nav.tree">Árvore</button>
+          <button type="button" class="pob-btn nav-tab" data-view="view-skills" data-i18n="nav.skills">Skills</button>
+          <button type="button" class="pob-btn nav-tab" data-view="view-items" data-i18n="nav.items">Itens</button>
+          <button type="button" class="pob-btn nav-tab" data-view="view-calcs" data-i18n="nav.calcs">Calcs</button>
         </div>
         <div class="side-row-1">
-          <button type="button" id="btn-toggle-ether" class="pob-btn mini" style="width:100%;">🌌 Alternar p/ Ether Tree</button>
+          <button type="button" id="btn-toggle-ether" class="pob-btn mini" style="width:100%;" data-i18n="nav.toEther">🌌 Alternar p/ Ether Tree</button>
         </div>
         <div class="main-skill-box">
-          <label for="main-skill-select" class="ms-lbl">Main Skill:</label>
+          <label for="main-skill-select" class="ms-lbl" data-i18n="side.mainSkill">Skill Principal:</label>
           <select id="main-skill-select" class="pob-select ms-select"></select>
+          <div class="hits-inline-row">
+            <label for="side-hits-input" class="ms-lbl" data-i18n="side.hitsPerUse">Acertos/uso:</label>
+            <input type="number" id="side-hits-input" class="pob-input hits-input" min="0" step="0.1" placeholder="1" />
+            <button type="button" id="side-hits-reset" class="pob-btn mini" data-i18n="cfg.hitsClear" title="Reset">Padrão</button>
+          </div>
+          <div class="hits-inline-row" style="margin-top:4px;">
+            <label for="side-encounter-select" class="ms-lbl" data-i18n="side.encounter">Encontro:</label>
+            <select id="side-encounter-select" class="pob-select ms-select" style="flex:1;"></select>
+          </div>
         </div>
       </div>
 
@@ -98,17 +114,17 @@
       <div class="side-stats-feed" id="sidebar-stats"></div>
 
       <div class="main-skill-box setup-box">
-        <label for="setup-select" class="ms-lbl">Setup / Loadout:</label>
+        <label for="setup-select" class="ms-lbl" data-i18n="side.setup">Conjunto de Equip.:</label>
         <div class="setup-row">
           <select id="setup-select" class="pob-select ms-select"></select>
-          <button type="button" id="setup-manage-btn" class="pob-btn mini" title="Manage Setups">Manage...</button>
+          <button type="button" id="setup-manage-btn" class="pob-btn mini" data-i18n="side.manage" title="Manage Setups">Gerenciar...</button>
         </div>
       </div>
 
       <div class="side-update-box">
         <div class="side-update-row">
-          <button type="button" id="btn-check-update" class="pob-btn mini" style="flex:1;">🔄 Check Update</button>
-          <span id="app-version-lbl" class="muted" style="font-size:10.5px;">v1.5.0</span>
+          <button type="button" id="btn-check-update" class="pob-btn mini" style="flex:1;" data-i18n="side.checkUpdate">🔄 Check Update</button>
+          <span id="app-version-lbl" class="muted" style="font-size:10.5px;">v1.6.0</span>
         </div>
         <div id="update-status-msg" class="update-msg"></div>
       </div>
@@ -123,16 +139,16 @@
         </div>
         <div class="pob-bottombar">
           <select id="tree-preset-select" class="pob-select">
-            <option value="">Presets (Incarnation)...</option>
+            <option value="" data-i18n="tree.presets">Presets (Incarnation)...</option>
           </select>
-          <button type="button" id="tree-reset-btn" class="pob-btn danger">Reset Tree</button>
+          <button type="button" id="tree-reset-btn" class="pob-btn danger" data-i18n="tree.reset">Resetar Árvore</button>
           <span class="bar-sep">|</span>
-          <span class="top-label">Search:</span>
-          <input type="text" id="tree-search-input" class="pob-input search-wide" placeholder="Buscar nó (Enter para ir até ele)..." />
+          <span class="top-label" data-i18n="tree.search">Buscar:</span>
+          <input type="text" id="tree-search-input" class="pob-input search-wide" data-i18n-ph="tree.search.ph" placeholder="Buscar nó (Enter para ir até ele)..." />
           <button type="button" id="tree-zoom-in" class="pob-btn mini">+</button>
           <button type="button" id="tree-zoom-out" class="pob-btn mini">−</button>
-          <button type="button" id="tree-center-btn" class="pob-btn">Center</button>
-          <span class="bar-mode-tag" id="tree-mode-label">Incarnation Tree</span>
+          <button type="button" id="tree-center-btn" class="pob-btn" data-i18n="tree.center">Centralizar</button>
+          <span class="bar-mode-tag" id="tree-mode-label" data-i18n="tree.incarnation">Incarnation Tree</span>
         </div>
       </section>
 
@@ -142,12 +158,12 @@
           <div class="skills-top-info">
             <div>
               <h2 id="skills-class-title">Butcher — Skill Trees</h2>
-              <span class="muted">Clique esquerdo: +1 ponto • Clique direito: −1 ponto • Shift+Clique: +5 • Botão [+] abre Sub-Skills</span>
+              <span class="muted" data-i18n="skills.hint">Clique esquerdo: +1 ponto • Clique direito: −1 ponto • Shift+Clique: +5 • Botão [+] abre Sub-Skills</span>
             </div>
             <div class="skills-pts-counter">
               <strong id="skills-spent-lbl">0 SPENT</strong>
               <span id="skills-left-lbl">100 POINTS LEFT</span>
-              <button type="button" id="skills-reset-btn" class="pob-btn danger">Reset Skills</button>
+              <button type="button" id="skills-reset-btn" class="pob-btn danger" data-i18n="skills.reset">Resetar Skills</button>
             </div>
           </div>
 
@@ -167,12 +183,15 @@
         <div class="items-workspace">
           <div class="items-main-card">
             <div class="items-head">
-              <h2>GEAR &amp; CHARMS</h2>
-              <span class="muted">Click to select. Click the selected slot to equip. Right-click to clear.</span>
-              <button type="button" id="btn-organize-charms" class="pob-btn">Organize Charms</button>
+              <h2 data-i18n="items.title">GEAR &amp; CHARMS</h2>
+              <button type="button" id="btn-gear-undo" class="pob-btn mini" data-i18n="items.undo" disabled>↩ Desfazer</button>
+              <button type="button" id="btn-gear-redo" class="pob-btn mini" data-i18n="items.redo" disabled>↪ Refazer</button>
+              <button type="button" id="btn-batch-toggle" class="pob-btn mini" data-i18n="items.batchMode">📦 Lote</button>
+              <button type="button" id="btn-organize-charms" class="pob-btn mini" data-i18n="items.organizeCharms">Organizar Charms</button>
               <span id="charm-layout-status" class="muted" role="status"></span>
-              <button type="button" id="items-clear-all" class="pob-btn danger" style="margin-left:auto;">Clear All</button>
+              <button type="button" id="items-clear-all" class="pob-btn danger mini" style="margin-left:auto;" data-i18n="items.clearAll">Limpar Tudo</button>
             </div>
+            <div id="batch-staging-bar" class="batch-staging-bar" hidden></div>
 
             <div class="items-body-split">
               <!-- Esquerda: Paperdoll Real -->
@@ -188,8 +207,8 @@
           <!-- Painel Lateral de Edição de Rolls / Estrelas / Sockets -->
           <div class="items-inspector-card">
             <div class="items-head">
-              <h2>ITEM INSPECTOR</h2>
-              <span class="muted">Rolls • Stars • Sockets</span>
+              <h2 data-i18n="items.inspector">INSPECTOR / PRÉVIA</h2>
+              <span class="muted" data-i18n="items.inspectorSub">Rolls • Estrelas • Sockets • Augments</span>
             </div>
             <div id="pob-item-inspector"></div>
           </div>
@@ -199,12 +218,12 @@
       <!-- VIEW 4: CALCS (BREAKDOWN MULTI-COLUNAS ESTILO PoB — PRINT 4) -->
       <section id="view-calcs" class="ws-view">
         <div class="calcs-toolbar">
-          <span class="top-label">Search Calcs:</span>
-          <input type="text" id="calcs-search" class="pob-input search-wide" placeholder="Destacar cálculo (ex: Enhanced Damage, Strength, Fire, Life Steal)..." />
-          <span class="muted" style="font-size:11.5px;">Passe o mouse em qualquer linha para ver de onde vem cada ponto</span>
+          <span class="top-label" data-i18n="calcs.search">Buscar Calcs:</span>
+          <input type="text" id="calcs-search" class="pob-input search-wide" data-i18n-ph="calcs.search.ph" placeholder="Destacar cálculo (ex: Enhanced Damage, Strength, Fire, Life Steal)..." />
+          <span class="muted" style="font-size:11.5px;" data-i18n="calcs.hoverHint">Passe o mouse em qualquer linha para ver as fontes e origens</span>
           <label class="side-buff-chk" style="margin-left:auto;padding:3px 8px;">
             <input type="checkbox" id="calcs-only-nonzero" />
-            <span>Mostrar só &gt; 0</span>
+            <span data-i18n="calcs.onlyNonZero">Mostrar só &gt; 0</span>
           </label>
         </div>
         <div id="calcs-content" class="calcs-grid"></div>
@@ -213,11 +232,32 @@
       <!-- VIEW 6: CONFIGURATION (ESTILO PoB PRINT 1) -->
       <section id="view-config" class="ws-view">
         <div class="calcs-toolbar">
-          <span class="top-label">Configuration — Combate, Buffs &amp; Inimigo</span>
-          <span class="muted" style="font-size:11.5px;">Tudo que você marcar aqui altera o DPS e o eHP ao vivo</span>
+          <span class="top-label" data-i18n="cfg.title">Configuration — Combate, Buffs, Encontro &amp; Alvo</span>
+          <span class="muted" style="font-size:11.5px;" data-i18n="cfg.subtitle">Tudo que você ajustar aqui altera o DPS, eHP e Calcs ao vivo</span>
         </div>
-        <div class="calc-box">
-          <div class="calc-box-head"><span>Attribute Points</span><span id="attribute-points-left"></span></div>
+
+        <div class="calc-box" style="margin:10px 14px 0;">
+          <div class="calc-box-head">
+            <span data-i18n="cfg.profiles">Perfis de Encontro</span>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <select id="cfg-encounter-select" class="pob-select"></select>
+              <input type="text" id="cfg-encounter-name" class="pob-input" style="width:140px;" placeholder="Nome do perfil..." />
+              <button type="button" id="cfg-encounter-save" class="pob-btn mini gold" data-i18n="cfg.profileNew">Salvar Perfil</button>
+              <button type="button" id="cfg-encounter-del" class="pob-btn mini danger" data-i18n="cfg.profileDelete">Excluir</button>
+            </div>
+          </div>
+          <div class="config-rows" style="flex-direction:row;flex-wrap:wrap;align-items:center;gap:12px;">
+            <label class="cfg-sel-row" style="gap:8px;">
+              <span data-i18n="cfg.hitsTitle">Acertos no alvo por uso (Skill Principal):</span>
+              <input type="number" id="cfg-hits-input" class="pob-input hits-input" min="0" step="0.1" placeholder="1" />
+              <button type="button" id="cfg-hits-reset" class="pob-btn mini" data-i18n="cfg.hitsClear">Padrão</button>
+              <span id="cfg-hits-origin" class="muted" style="font-size:11px;"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="calc-box" style="margin:10px 14px 0;">
+          <div class="calc-box-head"><span data-i18n="cfg.attrs">Pontos de Atributo</span><span id="attribute-points-left"></span></div>
           <div class="attribute-inputs config-rows">
             <label class="cfg-field">Strength<input type="number" data-attribute="strength" min="0" max="400" step="1" value="0" /></label>
             <label class="cfg-field">Dexterity<input type="number" data-attribute="dexterity" min="0" max="400" step="1" value="0" /></label>
@@ -226,12 +266,13 @@
             <label class="cfg-field">Energy<input type="number" data-attribute="energy" min="0" max="400" step="1" value="0" /></label>
           </div>
         </div>
+
         <div class="config-grid">
           <div class="calc-box c-attr">
-            <div class="calc-box-head"><span>General &amp; Enemy Stats</span></div>
+            <div class="calc-box-head"><span data-i18n="cfg.general">Alvo &amp; Defesas (Estimativas Ajustáveis)</span></div>
             <div class="config-rows">
               <label class="cfg-sel-row">
-                <span>Dificuldade (Penalidade Res):</span>
+                <span data-i18n="cfg.diff">Dificuldade (Penalidade Res):</span>
                 <select id="cfg-diff" class="pob-select">
                   <option value="0">Normal (0% Res)</option>
                   <option value="-25">Nightmare (-25%)</option>
@@ -240,27 +281,44 @@
                 </select>
               </label>
               <label class="cfg-sel-row">
-                <span>Tipo de Inimigo:</span>
+                <span data-i18n="cfg.enemy">Preset do Alvo (Estimativa):</span>
                 <select id="cfg-enemy" class="pob-select">
-                  <option value="normal">Normal Mob (5% Arm / 0% Res)</option>
-                  <option value="elite">Elite / Champion (15% / 20%)</option>
-                  <option value="boss" selected>Act Boss (25% / 35%)</option>
-                  <option value="uber">Uber Boss Inferno (40% / 50%)</option>
+                  <option value="normal">Normal Mob (Est. 5% Phys / 0% Res)</option>
+                  <option value="elite">Elite / Champion (Est. 15% / 20%)</option>
+                  <option value="boss" selected>Act Boss (Est. 25% / 35%)</option>
+                  <option value="uber">Uber Boss Inferno (Est. 40% / 50%)</option>
                 </select>
               </label>
+              <div class="muted" style="font-size:11px;" data-i18n="cfg.enemyCustomHint">Deixe em branco para usar a estimativa do preset. Valores manuais sobrescrevem o preset.</div>
+              <div class="enemy-overrides-grid">
+                <label class="cfg-field"><span data-i18n="cfg.physMit">Mit. Física %</span><input type="number" data-enemy-ov="physMitPct" min="0" max="95" step="1" placeholder="Est." /></label>
+                <label class="cfg-field"><span>Arcane Res %</span><input type="number" data-enemy-ov="arcane" min="-100" max="95" step="1" placeholder="Est." /></label>
+                <label class="cfg-field"><span>Fire Res %</span><input type="number" data-enemy-ov="fire" min="-100" max="95" step="1" placeholder="Est." /></label>
+                <label class="cfg-field"><span>Cold Res %</span><input type="number" data-enemy-ov="cold" min="-100" max="95" step="1" placeholder="Est." /></label>
+                <label class="cfg-field"><span>Light Res %</span><input type="number" data-enemy-ov="lightning" min="-100" max="95" step="1" placeholder="Est." /></label>
+                <label class="cfg-field"><span>Poison Res %</span><input type="number" data-enemy-ov="poison" min="-100" max="95" step="1" placeholder="Est." /></label>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:4px;">
+                <span id="cfg-target-effective" class="muted" style="font-size:11px;"></span>
+                <button type="button" id="cfg-enemy-reset" class="pob-btn mini" data-i18n="cfg.resetTarget">Usar Estimativa do Preset</button>
+              </div>
             </div>
           </div>
 
           <div class="calc-box c-off">
-            <div class="calc-box-head"><span>When in Combat (Buffs)</span></div>
+            <div class="calc-box-head"><span data-i18n="cfg.buffs">Buffs em Combate</span></div>
             <div class="config-rows" id="combat-buffs"></div>
           </div>
 
           <div class="calc-box c-def">
-            <div class="calc-box-head"><span>For Effective DPS (Condições no Inimigo)</span></div>
+            <div class="calc-box-head"><span data-i18n="cfg.conditions">Condições no Inimigo (DPS Efetivo)</span></div>
             <div class="config-rows">
               <label class="cfg-chk"><input type="checkbox" data-cfg="enemyBleeding" checked /><span>Inimigo está Bleeding (Sangrando)?</span></label>
-              <label class="cfg-chk"><input type="checkbox" data-cfg="enemyArmorBreak" checked /><span>Inimigo com Armor Break (Crushing Blow 5x)?</span></label>
+              <label class="cfg-chk"><input type="checkbox" data-cfg="enemyArmorBreak" checked /><span>Inimigo com Armor Break (Crushing Blow)?</span></label>
+              <label class="cfg-sel-row" style="padding-left:18px;">
+                <span data-i18n="cfg.cbStacks" style="font-size:11px;">Stacks de Crushing Blow (0–5, 10% cada):</span>
+                <input type="number" id="cfg-cb-stacks" class="pob-input" style="width:58px;" min="0" max="5" step="1" value="5" />
+              </label>
               <label class="cfg-chk"><input type="checkbox" data-cfg="enemyStunned" /><span>Inimigo está Stunned (Atordoado)?</span></label>
               <label class="cfg-chk"><input type="checkbox" data-cfg="enemyFrozen" /><span>Inimigo está Deep Frozen?</span></label>
               <label class="cfg-chk"><input type="checkbox" data-cfg="enemyFrostbitten" /><span>Inimigo está Frostbitten?</span></label>
@@ -347,17 +405,58 @@
     </div>
   </div>
 
-  <!-- MODAL: SELETOR DE ITENS / AUGMENTS -->
+  <!-- MODAL: SELETOR DE ITENS / AUGMENTS COM PRÉVIA, ORDENAÇÃO E FILTROS -->
   <div id="picker-modal" class="modal-backdrop">
-    <div class="modal-box">
+    <div class="modal-box picker-modal-wide">
       <div class="modal-head">
         <h3 id="picker-title">Select Item</h3>
         <button type="button" id="picker-close" class="pob-btn mini">✕</button>
       </div>
       <div class="modal-bar">
         <input type="text" id="picker-search" class="pob-input" style="flex:1;" placeholder="Search item name..." />
+        <label class="picker-inline-ctl">
+          <span class="muted" data-i18n="items.sortBy">Ordenar por:</span>
+          <select id="picker-sort" class="pob-select">
+            <option value="name" data-i18n="items.sort.name">Nome (A–Z)</option>
+            <option value="level" data-i18n="items.sort.level">Nível requerido</option>
+            <option value="impact" data-i18n="items.sort.impact">Impacto na build</option>
+          </select>
+        </label>
+        <label id="picker-impact-wrap" class="picker-inline-ctl" hidden>
+          <span class="muted" data-i18n="items.impactMetric">Atributo:</span>
+          <select id="picker-impact-metric" class="pob-select">
+            <option value="dps" data-i18n="items.metric.dps">DPS Direto</option>
+            <option value="hp" data-i18n="items.metric.hp">Vida Total</option>
+            <option value="ehp" data-i18n="items.metric.ehp">eHP Médio</option>
+            <option value="fire" data-i18n="items.metric.fire">Resist. Fogo</option>
+            <option value="cold" data-i18n="items.metric.cold">Resist. Gelo</option>
+            <option value="light" data-i18n="items.metric.light">Resist. Raio</option>
+            <option value="arcane" data-i18n="items.metric.arcane">Resist. Arcano</option>
+            <option value="poison" data-i18n="items.metric.poison">Resist. Veneno</option>
+            <option value="skillLvl" data-i18n="items.metric.skillLvl">Nível da Skill</option>
+          </select>
+        </label>
         <button type="button" id="picker-create-rare-charm" class="pob-btn gold" hidden>Create Rare Charm</button>
         <button type="button" id="picker-clear-slot" class="pob-btn danger">Clear Slot</button>
+      </div>
+      <div class="picker-filter-bar" id="picker-filter-bar">
+        <span class="muted" style="font-size:11px;" data-i18n="items.filterAfter">Filtro pós-troca:</span>
+        <select id="pf-metric" class="pob-select">
+          <option value="fire" data-i18n="items.metric.fire">Resist. Fogo</option>
+          <option value="cold" data-i18n="items.metric.cold">Resist. Gelo</option>
+          <option value="light" data-i18n="items.metric.light">Resist. Raio</option>
+          <option value="arcane" data-i18n="items.metric.arcane">Resist. Arcano</option>
+          <option value="poison" data-i18n="items.metric.poison">Resist. Veneno</option>
+          <option value="hp" data-i18n="items.metric.hp">Vida Total</option>
+          <option value="dps" data-i18n="items.metric.dps">DPS Direto</option>
+          <option value="ehp" data-i18n="items.metric.ehp">eHP Médio</option>
+          <option value="skillLvl" data-i18n="items.metric.skillLvl">Nível da Skill</option>
+        </select>
+        <span class="muted">≥</span>
+        <input type="number" id="pf-value" class="pob-input" style="width:74px;" placeholder="75" />
+        <button type="button" id="pf-add" class="pob-btn mini" data-i18n="items.filterAdd">+ Filtro</button>
+        <button type="button" id="pf-clear" class="pob-btn mini danger" data-i18n="items.filterClear" hidden>Limpar</button>
+        <div id="pf-chips" class="pf-chips"></div>
       </div>
       <div class="rarity-bar" id="picker-rarities">
         <button type="button" class="pob-btn mini active" data-r="">All</button>
@@ -368,7 +467,12 @@
         <button type="button" class="pob-btn mini" data-r="runeword">Runeword</button>
         <button type="button" class="pob-btn mini" data-r="set">Set</button>
       </div>
-      <div id="picker-grid" class="picker-grid"></div>
+      <div class="picker-split">
+        <div id="picker-grid" class="picker-grid"></div>
+        <aside id="picker-preview-pane" class="picker-preview-pane">
+          <div class="muted" style="padding:18px;text-align:center;">Selecione um candidato à esquerda para ver a prévia completa de impacto na build.</div>
+        </aside>
+      </div>
     </div>
   </div>
 
@@ -438,14 +542,14 @@
   <!-- MODAL: SAVE / SAVE AS (ESTILO PoB PRINT 2) -->
   <div id="save-modal" class="modal-backdrop">
     <div class="modal-box save-modal-box">
-      <div class="save-modal-title">Save</div>
-      <label class="save-lbl" for="save-name-input">Enter new build name:</label>
+      <div class="save-modal-title" data-i18n="save.title">Salvar Build</div>
+      <label class="save-lbl" for="save-name-input" data-i18n="save.enterName">Digite o nome da build:</label>
       <input type="text" id="save-name-input" class="pob-input" placeholder="Unnamed build" />
-      <div class="home-list-head" style="margin-top:4px;">Builds ▸</div>
+      <div class="home-list-head" style="margin-top:4px;" data-i18n="bm.builds">Builds ▸</div>
       <div id="save-existing-list" class="save-existing-list"></div>
       <div class="save-modal-actions">
-        <button type="button" id="save-confirm-btn" class="pob-btn gold">Save</button>
-        <button type="button" id="save-cancel-btn" class="pob-btn">Cancel</button>
+        <button type="button" id="save-confirm-btn" class="pob-btn gold" data-i18n="top.save">Salvar</button>
+        <button type="button" id="save-cancel-btn" class="pob-btn" data-i18n="save.cancel">Cancelar</button>
       </div>
     </div>
   </div>
@@ -453,19 +557,51 @@
   <!-- MODAL: RENAME BUILD -->
   <div id="rename-modal" class="modal-backdrop">
     <div class="modal-box save-modal-box" style="max-width:400px;">
-      <div class="save-modal-title">Rename Build</div>
-      <label class="save-lbl" for="rename-input">New name:</label>
+      <div class="save-modal-title" data-i18n="rename.title">Renomear Build</div>
+      <label class="save-lbl" for="rename-input" data-i18n="rename.newName">Novo nome:</label>
       <input type="text" id="rename-input" class="pob-input" />
       <div class="save-modal-actions">
-        <button type="button" id="rename-confirm-btn" class="pob-btn gold">Rename</button>
-        <button type="button" id="rename-cancel-btn" class="pob-btn">Cancel</button>
+        <button type="button" id="rename-confirm-btn" class="pob-btn gold" data-i18n="bm.rename">Renomear</button>
+        <button type="button" id="rename-cancel-btn" class="pob-btn" data-i18n="save.cancel">Cancelar</button>
       </div>
+    </div>
+  </div>
+
+  <!-- MODAL: COMPARAR DUAS BUILDS LADO A LADO -->
+  <div id="compare-builds-modal" class="modal-backdrop">
+    <div class="modal-box" style="max-width:780px;">
+      <div class="modal-head">
+        <h3 data-i18n="cmp.title">Comparar Duas Builds (Mesmo Cenário de Alvo)</h3>
+        <button type="button" id="cmp-close" class="pob-btn mini">✕</button>
+      </div>
+      <div class="modal-bar">
+        <label class="picker-inline-ctl"><span class="muted" data-i18n="cmp.buildA">Build A:</span><select id="cmp-build-a" class="pob-select"></select></label>
+        <label class="picker-inline-ctl"><span class="muted" data-i18n="cmp.buildB">Build B:</span><select id="cmp-build-b" class="pob-select"></select></label>
+        <label class="picker-inline-ctl"><span class="muted" data-i18n="cmp.scenario">Alvo:</span>
+          <select id="cmp-enemy" class="pob-select">
+            <option value="normal">Normal Mob</option>
+            <option value="elite">Elite</option>
+            <option value="boss" selected>Act Boss</option>
+            <option value="uber">Uber Boss</option>
+          </select>
+        </label>
+        <label class="picker-inline-ctl"><span class="muted" data-i18n="cmp.diff">Dif.:</span>
+          <select id="cmp-diff" class="pob-select">
+            <option value="0">Normal</option>
+            <option value="-25">Nightmare</option>
+            <option value="-50" selected>Hell</option>
+            <option value="-75">Inferno</option>
+          </select>
+        </label>
+      </div>
+      <div id="cmp-body" class="cmp-body"></div>
     </div>
   </div>
 
   <div id="global-tooltip" class="floating-tip"></div>
 
   <!-- DATABASES -->
+  <script src="data/i18n.js"></script>
   <script src="data/classes_db.js"></script>
   <script src="data/skills_meta_db.js"></script>
   <script src="data/skill_scaling.js"></script>
