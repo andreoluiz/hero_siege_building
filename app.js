@@ -1844,19 +1844,23 @@
     let rollHtml = "";
     if (it.st && it.st.length) {
       rollHtml = it.st.map((st, idx) => {
-        const val = getRoll("gear-5", key, idx, st);
+        const baseVal = getRoll("gear-5", key, idx, st);
+        const effVal = isEquip && window.PoBEngine?.applyStarScaling
+          ? window.PoBEngine.applyStarScaling(st, baseVal, stars, it.rarity)
+          : baseVal;
+        const scaledTag = effVal !== baseVal ? ` <span style="color:var(--gold);font-size:10px;" title="Base ${baseVal} (${stars}★ = +${stars * 10}%)">★</span>` : "";
         const rng = hasRange(st);
         const step = Number.isInteger(st.min1) && Number.isInteger(st.max1) ? 1 : it.rareJewelleryBase ? "any" : 0.1;
-        if (!rng) return `<li class="roll-row">• ${formatStatLine(st, val)}</li>`;
+        if (!rng) return `<li class="roll-row">• ${formatStatLine(st, effVal)}${scaledTag}</li>`;
         return `
           <li class="roll-row ranged" data-ridx="${idx}">
             <div class="roll-top">
-              <span class="r-txt">• ${formatStatLine(st, val)}</span>
+              <span class="r-txt">• ${formatStatLine(st, effVal)}${scaledTag}</span>
               <span class="roll-rng">🎛️ ${st.min1}–${st.max1}</span>
             </div>
             <div class="roll-slider-box">
-              <input type="range" class="roll-slider" min="${st.min1}" max="${st.max1}" step="${step}" value="${val}" data-ridx="${idx}" />
-              <span class="roll-rng r-val">${val}</span>
+              <input type="range" class="roll-slider" min="${st.min1}" max="${st.max1}" step="${step}" value="${baseVal}" data-ridx="${idx}" />
+              <span class="roll-rng r-val">${effVal}</span>
             </div>
           </li>
         `;
@@ -2432,13 +2436,17 @@
       `;
     } else {
       const rangedHtml = (ps.itemObj.st || []).map((st, idx) => {
-        const val = typeof ps.rolls[idx] === "number" ? ps.rolls[idx] : (st.min1 ?? 0);
-        if (!hasRange(st)) return `<div class="roll-row">• ${formatStatLine(st, val)}</div>`;
+        const baseVal = typeof ps.rolls[idx] === "number" ? ps.rolls[idx] : (st.min1 ?? 0);
+        const effVal = ps.targetKey.startsWith("slot:") && window.PoBEngine?.applyStarScaling
+          ? window.PoBEngine.applyStarScaling(st, baseVal, ps.stars, ps.itemObj.rarity)
+          : baseVal;
+        const starMark = effVal !== baseVal ? ` <span style="color:var(--gold);font-size:10px;">★</span>` : "";
+        if (!hasRange(st)) return `<div class="roll-row">• ${formatStatLine(st, effVal)}${starMark}</div>`;
         const step = Number.isInteger(st.min1) && Number.isInteger(st.max1) ? 1 : 0.1;
         return `
           <div class="roll-row ranged open" style="margin-bottom:3px;">
-            <div class="roll-top"><span class="pv-r-txt" data-ridx="${idx}">• ${formatStatLine(st, val)}</span><span class="roll-rng">${st.min1}–${st.max1}</span></div>
-            <div class="roll-slider-box"><input type="range" class="roll-slider pv-roll-sl" data-ridx="${idx}" min="${st.min1}" max="${st.max1}" step="${step}" value="${val}" /><span class="roll-rng pv-r-val" data-ridx="${idx}">${val}</span></div>
+            <div class="roll-top"><span class="pv-r-txt" data-ridx="${idx}">• ${formatStatLine(st, effVal)}${starMark}</span><span class="roll-rng">${st.min1}–${st.max1}</span></div>
+            <div class="roll-slider-box"><input type="range" class="roll-slider pv-roll-sl" data-ridx="${idx}" min="${st.min1}" max="${st.max1}" step="${step}" value="${baseVal}" /><span class="roll-rng pv-r-val" data-ridx="${idx}">${effVal}</span></div>
           </div>
         `;
       }).join("") || (ps.itemObj.stats || []).map(s => `<div class="roll-row">• ${s}</div>`).join("");

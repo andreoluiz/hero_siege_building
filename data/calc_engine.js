@@ -93,6 +93,24 @@ window.PoBEngine = (function () {
     "poison damage": "poison_skill_dmg_flat"
   };
 
+  function isStarScalableStat(st, rarity) {
+    if (!st || !st.sid || rarity === "runeword") return false;
+    const sid = st.sid;
+    if (sid === "socketed_flat" || sid === "attacks_per_second_base") return false;
+    if (sid === "life_per_second_flat" || sid === "mana_per_second_flat") return false;
+    if (sid === "grant_spell" || sid.startsWith("chance_when_") || sid === "chance_after_each_kill") return false;
+    if (sid.includes("_skills_flat") || sid.includes("_based_on_level_")) return false;
+    if (sid.endsWith("_none")) return false;
+    return true;
+  }
+
+  function applyStarScaling(st, val, stars, rarity) {
+    const n = Number(val) || 0;
+    const s = Math.max(0, Math.min(5, Number(stars) || 0));
+    if (s <= 0 || !isStarScalableStat(st, rarity)) return n;
+    return Math.round(n * (1 + s * 0.1) * 10) / 10;
+  }
+
   function resolveHitsPerUse(mainSkillInfo, manualHitsPerUse) {
     if (manualHitsPerUse !== null && manualHitsPerUse !== undefined && manualHitsPerUse !== "") {
       const parsed = Number(manualHitsPerUse);
@@ -247,9 +265,7 @@ window.PoBEngine = (function () {
           val = Number(getRollFn(stageId, entry.overrideKey, idx, st)) || 0;
         }
 
-        if (stars > 0 && st.sid !== "all_skills_flat" && st.sid !== "socketed_flat" && st.sid !== "attacks_per_second_base") {
-          val = Math.round(val * starMult * 10) / 10;
-        }
+        val = applyStarScaling(st, val, stars, item.rarity);
         if (st.sid === "attacks_per_second_base") {
           raw.attacks_per_second_base = Math.max(raw.attacks_per_second_base, val);
           if (!sources.attacks_per_second_base) sources.attacks_per_second_base = [];
@@ -739,5 +755,5 @@ window.PoBEngine = (function () {
     };
   }
 
-  return { compute, resolveHitsPerUse, resolveTargetDefenses, CRIT_CAP_PCT };
+  return { compute, resolveHitsPerUse, resolveTargetDefenses, isStarScalableStat, applyStarScaling, CRIT_CAP_PCT };
 })();
