@@ -63,7 +63,20 @@
       classId: "class_21_butcher",
       level: 100,
       diffPenalty: -50,
-      buffs: true,
+      mainSkillKey: "",
+      config: {
+        enemyType: "boss",
+        unholyForm: true,
+        chainRipDr: true,
+        coffeeMug: false,
+        lowLife: false,
+        enemyBleeding: true,
+        enemyStunned: false,
+        enemyFrozen: false,
+        enemyPoisoned: false,
+        enemyBurning: false,
+        enemyArmorBreak: true
+      },
       skills: {}, // { skillId: pts }
       subskills: {}, // { "skillId:subIdx": pts }
       incarnation: defInc,
@@ -79,7 +92,12 @@
   function loadState() {
     try {
       const s = JSON.parse(localStorage.getItem(SAVE_KEY));
-      if (s && s.classId) return Object.assign(defaultState(), s);
+      if (s && s.classId) {
+        const def = defaultState();
+        const merged = Object.assign(def, s);
+        merged.config = Object.assign({}, def.config, s.config || {});
+        return merged;
+      }
     } catch {}
     return defaultState();
   }
@@ -173,6 +191,7 @@
     });
     saveState();
     syncTopUI();
+    populateMainSkillSelect(true);
     recalcAll();
     if (activeView === "view-tree") { centerTreeCamera(); }
     if (activeView === "view-skills") renderSkillsView();
@@ -491,6 +510,7 @@
         const delta = e.shiftKey ? 5 : 1;
         state.skills[id] = Math.min(sk.max || 20, (state.skills[id] || 0) + delta);
         saveState();
+        populateMainSkillSelect();
         recalcAll();
         renderSkillsView();
       });
@@ -499,6 +519,7 @@
         const delta = e.shiftKey ? 5 : 1;
         state.skills[id] = Math.max(0, (state.skills[id] || 0) - delta);
         saveState();
+        populateMainSkillSelect();
         recalcAll();
         renderSkillsView();
       });
@@ -950,7 +971,75 @@
     });
   }
 
-  // ==================== CALC ENGINE & SIDEBAR + CALCS VIEW (PRINT 4) ====================
+  // ==================== MAIN SKILL RESOLVER & CALC ENGINE ====================
+  function getClassActiveSkills() {
+    const cls = CLASS_TREES[state.classId];
+    if (!cls || !cls.nodes) return [];
+    const nonRoot = cls.nodes.filter(n => n.spec !== null && n.n);
+    const actives = nonRoot.filter(n => {
+      const meta = (typeof SKILLS_META_BY_ID !== "undefined" && n.key) ? SKILLS_META_BY_ID[n.key] : null;
+      const type = (meta?.type || n.t || "").toLowerCase();
+      return type === "active" || type === "attack" || type === "spell" || (meta?.effects?.some(e => /damage/i.test(e.desc || "")));
+    });
+    return actives.length ? actives : nonRoot;
+  }
+
+  function populateMainSkillSelect(forceBest = false) {
+    const sel = document.getElementById("main-skill-select");
+    if (!sel) return;
+    const list = getClassActiveSkills();
+    if (!list.length) {
+      sel.innerHTML = `<option value="">Basic Attack</option>`;
+      state.mainSkillKey = "";
+      return;
+    }
+
+    const exists = list.some(n => String(n.i) === String(state.mainSkillKey));
+    if (forceBest || !state.mainSkillKey || !exists) {
+      let best = list[0];
+      let bestPts = state.skills[best.i] || 0;
+      for (const n of list) {
+        const p = state.skills[n.i] || 0;
+        if (p > bestPts) { bestPts = p; best = n; }
+      }
+      state.mainSkillKey = String(best.i);
+    }
+
+    sel.innerHTML = list.map(n => {
+      const pts = state.skills[n.i] || 0;
+      const lbl = pts > 0 ? `${n.n} (Lv ${pts})` : n.n;
+      return `<option value="${n.i}" ${String(n.i) === String(state.mainSkillKey) ? "selected" : ""}>${lbl}</option>`;
+    }).join("");
+  }
+
+  function resolveMainSkillInfo() {
+    const cls = CLASS_TREES[state.classId];
+    if (!cls || !cls.nodes) return null;
+    const sk = cls.nodes.find(n => String(n.i) === String(state.mainSkillKey));
+    if (!sk) return null;
+    const meta = (typeof SKILLS_META_BY_ID !== "undefined" && sk.key) ? SKILLS_META_BY_ID[sk.key] : null;
+    const synergies = [];
+    if (meta && Array.isArray(meta.synergy)) {
+      for (const sy of meta.synergy) {
+        const refNode = cls.nodes.find(n => n.key === sy.skill);
+        const refMeta = SKILLS_META_BY_ID[sy.skill];
+        const perLvl = Number(Array.isArray(sy.value) ? sy.value[0] : sy.value) || 0;
+        const pts = refNode ? (state.skills[refNode.i] || 0) : 0;
+        synergies.push({
+          name: refNode?.n || refMeta?.display || sy.skill,
+          pts,
+          perLvl
+        });
+      }
+    }
+    return {
+      name: sk.n,
+      baseLvl: Math.max(1, state.skills[sk.i] || 1),
+      meta,
+      synergies
+    };
+  }
+
   function runCalc(overrideSwap = null) {
     const equipped = [];
     for (const [k] of SLOT_KEYS) {
@@ -970,7 +1059,8 @@
       equipped,
       relics,
       diffPenalty: state.diffPenalty,
-      buffsActive: state.buffs,
+      config: state.config,
+      mainSkillInfo: resolveMainSkillInfo(),
       overrideSwap,
       getRollFn: getRoll,
       hasRangeFn: hasRange,
@@ -987,8 +1077,11 @@
 
     const resCls = v => v >= t.resCap ? "c-ok" : "c-bad";
     document.getElementById("sidebar-stats").innerHTML = `
-      <div class="sf-row"><span class="sf-lbl">Hit DPS:</span><span class="sf-val c-gold">${fmtCompact(t.estDps)}</span></div>
-      <div class="sf-row"><span class="sf-lbl">Attack Rate:</span><span class="sf-val">${t.aps}/s</span></div>
+      <div class="sf-row"><span class="sf-lbl">Skill (${t.skillDmgType}):</span><span class="sf-val" style="color:#fde68a">Lv ${t.skillEffLvl}</span></div>
+      <div class="sf-row"><span class="sf-lbl">Average Hit:</span><span class="sf-val">${fmtCompact(t.avgHit)}</span></div>
+      <div class="sf-row"><span class="sf-lbl">Skill DPS:</span><span class="sf-val c-gold">${fmtCompact(t.estDps)}</span></div>
+      <div class="sf-row"><span class="sf-lbl">Attack / Cast Rate:</span><span class="sf-val">${t.aps}/s</span></div>
+      <div class="sf-row"><span class="sf-lbl">Target Enemy:</span><span class="sf-val muted">${t.enemyLabel}</span></div>
       <div class="sf-row"><span class="sf-lbl">Crit Chance:</span><span class="sf-val">${t.crit}% (${t.critDmg}%)</span></div>
       <div class="sf-row"><span class="sf-lbl">Deadly / Crush:</span><span class="sf-val">${t.deadlyChance}% / ${t.crushing}%</span></div>
       <div class="sf-row"><span class="sf-lbl">+All / Phys Sk:</span><span class="sf-val">+${t.allSkills} / +${t.physSkills}</span></div>
@@ -1026,8 +1119,11 @@
 
     // Cada linha: [label, valorExibido, isZero, listaDeSidsParaBreakdown, extraSources?]
     const allBoxes = [
-      { title: "Skill Hit Damage", cls: "c-off", rows: [
-        ["Estimated Hit DPS", fmtCompact(t.estDps), false, ["attack_dmg_base", "enhanced_dmg_percent", "attack_dmg_percent", "additive_physical_dmg_flat"]],
+      { title: `Skill Hit Damage — ${t.skillName}`, cls: "c-off", rows: [
+        ["Main Skill (Effective Lv)", `${t.skillName} (Lv ${t.skillEffLvl})`, false, ["all_skills_flat", "all_skills_flat_class", "physical_skills_flat"], t.skillSources],
+        ["Skill Multiplier / Synergy", `${t.skillMultPct}% / +${t.synergyBonusPct}%`, false, [], t.skillSources],
+        ["Average Hit Damage", fmtCompact(t.avgHit), false, ["attack_dmg_base", "enhanced_dmg_percent", "attack_dmg_percent", "additive_physical_dmg_flat", "cond_bonus"], t.skillSources],
+        ["Estimated Skill DPS", fmtCompact(t.estDps), false, ["attack_dmg_base", "enhanced_dmg_percent", "attack_dmg_percent", "additive_physical_dmg_flat", "cond_bonus"], t.skillSources],
         ["Enhanced Damage %", `+${t.ed}%`, t.ed === 0, ["enhanced_dmg_percent", "physical_dmg_percent", "physical_skill_dmg_percent"]],
         ["Attack Damage %", `+${t.attackDmgPct}%`, t.attackDmgPct === 0, ["attack_dmg_percent"]],
         ["Additive Physical", r("additive_physical_dmg_flat"), r("additive_physical_dmg_flat") === 0, ["additive_physical_dmg_flat"]],
@@ -1240,7 +1336,14 @@
     document.getElementById("char-level").value = state.level;
     document.getElementById("class-select").value = state.classId;
     document.getElementById("diff-select").value = String(state.diffPenalty);
-    document.getElementById("buffs-toggle").checked = state.buffs;
+    const cfgDiff = document.getElementById("cfg-diff");
+    if (cfgDiff) cfgDiff.value = String(state.diffPenalty);
+    const cfgEnemy = document.getElementById("cfg-enemy");
+    if (cfgEnemy) cfgEnemy.value = state.config?.enemyType || "boss";
+    document.querySelectorAll("input[data-cfg]").forEach(chk => {
+      const k = chk.dataset.cfg;
+      chk.checked = Boolean(state.config && state.config[k]);
+    });
   }
 
   // Populate 24 classes
@@ -1250,7 +1353,10 @@
     state.classId = classSel.value;
     state.skills = {};
     state.subskills = {};
-    saveState(); recalcAll();
+    state.mainSkillKey = "";
+    saveState();
+    populateMainSkillSelect(true);
+    recalcAll();
     if (activeView === "view-skills") renderSkillsView();
   });
 
@@ -1305,8 +1411,48 @@
   document.getElementById("char-level").addEventListener("change", e => { state.level = Math.max(1, Math.min(100, Number(e.target.value) || 100)); e.target.value = state.level; saveState(); recalcAll(); });
   document.getElementById("lvl-plus").addEventListener("click", () => { state.level = Math.min(100, state.level + 1); syncTopUI(); saveState(); recalcAll(); });
   document.getElementById("lvl-minus").addEventListener("click", () => { state.level = Math.max(1, state.level - 1); syncTopUI(); saveState(); recalcAll(); });
-  document.getElementById("diff-select").addEventListener("change", e => { state.diffPenalty = Number(e.target.value); saveState(); recalcAll(); });
-  document.getElementById("buffs-toggle").addEventListener("change", e => { state.buffs = e.target.checked; saveState(); recalcAll(); });
+  document.getElementById("diff-select").addEventListener("change", e => {
+    state.diffPenalty = Number(e.target.value);
+    const cfgDiff = document.getElementById("cfg-diff");
+    if (cfgDiff) cfgDiff.value = String(state.diffPenalty);
+    saveState(); recalcAll();
+  });
+
+  // Main Skill & Configuration Tab events
+  const mainSkSel = document.getElementById("main-skill-select");
+  if (mainSkSel) {
+    mainSkSel.addEventListener("change", () => {
+      state.mainSkillKey = mainSkSel.value;
+      saveState();
+      recalcAll();
+    });
+  }
+  const cfgDiffEl = document.getElementById("cfg-diff");
+  if (cfgDiffEl) {
+    cfgDiffEl.addEventListener("change", () => {
+      state.diffPenalty = Number(cfgDiffEl.value);
+      document.getElementById("diff-select").value = String(state.diffPenalty);
+      saveState();
+      recalcAll();
+    });
+  }
+  const cfgEnemyEl = document.getElementById("cfg-enemy");
+  if (cfgEnemyEl) {
+    cfgEnemyEl.addEventListener("change", () => {
+      if (!state.config) state.config = defaultState().config;
+      state.config.enemyType = cfgEnemyEl.value;
+      saveState();
+      recalcAll();
+    });
+  }
+  document.querySelectorAll("input[data-cfg]").forEach(chk => {
+    chk.addEventListener("change", () => {
+      if (!state.config) state.config = defaultState().config;
+      state.config[chk.dataset.cfg] = chk.checked;
+      saveState();
+      recalcAll();
+    });
+  });
 
   // Tree bottom controls
   document.getElementById("tree-reset-btn").addEventListener("click", () => { state[treeMode] = []; saveState(); recalcAll(); drawTree(); });
@@ -1323,7 +1469,7 @@
   });
 
   // Skills & Items buttons
-  document.getElementById("skills-reset-btn").addEventListener("click", () => { state.skills = {}; state.subskills = {}; saveState(); recalcAll(); renderSkillsView(); });
+  document.getElementById("skills-reset-btn").addEventListener("click", () => { state.skills = {}; state.subskills = {}; saveState(); populateMainSkillSelect(); recalcAll(); renderSkillsView(); });
   document.getElementById("items-clear-all").addEventListener("click", () => { state.gear = {}; state.rolls = {}; state.stars = {}; state.sockets = {}; state.augment = null; saveState(); recalcAll(); renderItemsView(); });
   document.getElementById("btn-pick-augment").addEventListener("click", () => openPicker("augment", "Augment", "augment"));
 
@@ -1401,7 +1547,7 @@
           }
         }
       }
-      saveState(); syncTopUI(); recalcAll();
+      saveState(); syncTopUI(); populateMainSkillSelect(true); recalcAll();
       if (activeView === "view-tree") centerTreeCamera();
       if (activeView === "view-skills") renderSkillsView();
       if (activeView === "view-items") renderItemsView();
@@ -1431,12 +1577,12 @@
           // Fallback no navegador
           const r = await fetch("https://api.github.com/repos/andreoluiz/hero_siege_building/releases/latest");
           if (r.status === 404) {
-            res = { ok: true, current: "1.1.0", latest: "1.1.0", hasUpdate: false, noReleaseYet: true };
+            res = { ok: true, current: "1.2.0", latest: "1.2.0", hasUpdate: false, noReleaseYet: true };
           } else {
             const rel = await r.json();
-            const latest = String(rel.tag_name || "1.1.0").replace(/^v/i, "");
+            const latest = String(rel.tag_name || "1.2.0").replace(/^v/i, "");
             const exe = (rel.assets || []).find(a => /\.exe$/i.test(a.name));
-            res = { ok: true, current: "1.1.0", latest, hasUpdate: latest !== "1.1.0", releaseUrl: rel.html_url, downloadUrl: exe?.browser_download_url, filename: exe?.name };
+            res = { ok: true, current: "1.2.0", latest, hasUpdate: latest !== "1.2.0", releaseUrl: rel.html_url, downloadUrl: exe?.browser_download_url, filename: exe?.name };
           }
         }
 
@@ -1475,6 +1621,7 @@
 
   // Init
   syncTopUI();
+  populateMainSkillSelect();
   recalcAll();
   setTimeout(resizeTreeCanvas, 40);
 })();

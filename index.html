@@ -39,9 +39,10 @@
   <div class="pob-shell">
     <aside class="pob-sidebar">
       <div class="side-nav-group">
-        <div class="side-row-2">
-          <button type="button" id="btn-io-open" class="pob-btn">Import/Export</button>
-          <button type="button" class="pob-btn nav-tab" data-view="view-codex">Codex</button>
+        <div class="side-row-3">
+          <button type="button" id="btn-io-open" class="pob-btn mini">Import/Exp</button>
+          <button type="button" class="pob-btn mini nav-tab" data-view="view-config">Config</button>
+          <button type="button" class="pob-btn mini nav-tab" data-view="view-codex">Codex</button>
         </div>
         <div class="side-row-4">
           <button type="button" class="pob-btn nav-tab active" data-view="view-tree">Tree</button>
@@ -49,12 +50,12 @@
           <button type="button" class="pob-btn nav-tab" data-view="view-items">Items</button>
           <button type="button" class="pob-btn nav-tab" data-view="view-calcs">Calcs</button>
         </div>
-        <div class="side-row-2">
-          <button type="button" id="btn-toggle-ether" class="pob-btn">🌌 Ether Tree</button>
-          <label class="side-buff-chk">
-            <input type="checkbox" id="buffs-toggle" checked />
-            <span>🔥 Buffs</span>
-          </label>
+        <div class="side-row-1">
+          <button type="button" id="btn-toggle-ether" class="pob-btn mini" style="width:100%;">🌌 Alternar p/ Ether Tree</button>
+        </div>
+        <div class="main-skill-box">
+          <label for="main-skill-select" class="ms-lbl">Main Skill:</label>
+          <select id="main-skill-select" class="pob-select ms-select"></select>
         </div>
       </div>
 
@@ -64,7 +65,7 @@
       <div class="side-update-box">
         <div class="side-update-row">
           <button type="button" id="btn-check-update" class="pob-btn mini" style="flex:1;">🔄 Check Update</button>
-          <span id="app-version-lbl" class="muted" style="font-size:10.5px;">v1.1.0</span>
+          <span id="app-version-lbl" class="muted" style="font-size:10.5px;">v1.2.0</span>
         </div>
         <div id="update-status-msg" class="update-msg"></div>
       </div>
@@ -167,6 +168,61 @@
           </label>
         </div>
         <div id="calcs-content" class="calcs-grid"></div>
+      </section>
+
+      <!-- VIEW 6: CONFIGURATION (ESTILO PoB PRINT 1) -->
+      <section id="view-config" class="ws-view">
+        <div class="calcs-toolbar">
+          <span class="top-label">Configuration — Combate, Buffs &amp; Inimigo</span>
+          <span class="muted" style="font-size:11.5px;">Tudo que você marcar aqui altera o DPS e o eHP ao vivo</span>
+        </div>
+        <div class="config-grid">
+          <div class="calc-box c-attr">
+            <div class="calc-box-head"><span>General &amp; Enemy Stats</span></div>
+            <div class="config-rows">
+              <label class="cfg-sel-row">
+                <span>Dificuldade (Penalidade Res):</span>
+                <select id="cfg-diff" class="pob-select">
+                  <option value="0">Normal (0% Res)</option>
+                  <option value="-25">Nightmare (-25%)</option>
+                  <option value="-50">Hell (-50%)</option>
+                  <option value="-75">Inferno (-75%)</option>
+                </select>
+              </label>
+              <label class="cfg-sel-row">
+                <span>Tipo de Inimigo:</span>
+                <select id="cfg-enemy" class="pob-select">
+                  <option value="normal">Normal Mob (5% Arm / 0% Res)</option>
+                  <option value="elite">Elite / Champion (15% / 20%)</option>
+                  <option value="boss" selected>Act Boss (25% / 35%)</option>
+                  <option value="uber">Uber Boss Inferno (40% / 50%)</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <div class="calc-box c-off">
+            <div class="calc-box-head"><span>When in Combat (Buffs)</span></div>
+            <div class="config-rows">
+              <label class="cfg-chk"><input type="checkbox" data-cfg="unholyForm" checked /><span>Unholy Form / Buff Principal da Classe ativo</span></label>
+              <label class="cfg-chk"><input type="checkbox" data-cfg="chainRipDr" checked /><span>Chain Rip / Boss Damage Reduction (+15% DR)</span></label>
+              <label class="cfg-chk"><input type="checkbox" data-cfg="coffeeMug" /><span>Coffee Mug ativa (+25% Movement Speed)</span></label>
+              <label class="cfg-chk"><input type="checkbox" data-cfg="lowLife" /><span>Abaixo de 40% de Vida (Low Life IAS)</span></label>
+            </div>
+          </div>
+
+          <div class="calc-box c-def">
+            <div class="calc-box-head"><span>For Effective DPS (Condições no Inimigo)</span></div>
+            <div class="config-rows">
+              <label class="cfg-chk"><input type="checkbox" data-cfg="enemyBleeding" checked /><span>Inimigo está Bleeding (Sangrando)?</span></label>
+              <label class="cfg-chk"><input type="checkbox" data-cfg="enemyArmorBreak" checked /><span>Inimigo com Armor Break (Crushing Blow 5x)?</span></label>
+              <label class="cfg-chk"><input type="checkbox" data-cfg="enemyStunned" /><span>Inimigo está Stunned (Atordoado)?</span></label>
+              <label class="cfg-chk"><input type="checkbox" data-cfg="enemyFrozen" /><span>Inimigo está Frozen / Frostbitten?</span></label>
+              <label class="cfg-chk"><input type="checkbox" data-cfg="enemyPoisoned" /><span>Inimigo está Poisoned (Envenenado)?</span></label>
+              <label class="cfg-chk"><input type="checkbox" data-cfg="enemyBurning" /><span>Inimigo está Burning (Queimando)?</span></label>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- VIEW 5: CODEX (RUNEWORDS, KEYS, RELICS, AUGMENTS, BOSSES) -->

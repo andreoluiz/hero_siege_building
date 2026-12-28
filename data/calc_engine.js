@@ -1,4 +1,4 @@
-// ==================== MOTOR DE CÁLCULO PoB v5 (218 STATUS + SOURCE BREAKDOWN POR FONTE) ====================
+// ==================== MOTOR DE CÁLCULO PoB v6 (MAIN SKILL + SINERGIAS + CONFIGURATION + 218 STATUS) ====================
 window.SOCKET_GEMS = {
   none:    { label: "Vazio", stats: {} },
   ruby:    { label: "Ruby (+25 STR / +35% ED)", stats: { strength_flat: 25, enhanced_dmg_percent: 35 } },
@@ -10,8 +10,32 @@ window.SOCKET_GEMS = {
   topaz:   { label: "Topaz (+25% Magic Find / +15% Crit Dmg)", stats: { magic_find_percent: 25, critical_strike_dmg_percent: 15 } }
 };
 
+window.ENEMY_PRESETS = {
+  normal: { label: "Normal Mob", physMit: 0.05, elemRes: 0 },
+  elite:  { label: "Elite / Champion", physMit: 0.15, elemRes: 20 },
+  boss:   { label: "Act Boss", physMit: 0.25, elemRes: 35 },
+  uber:   { label: "Uber Boss (Inferno)", physMit: 0.40, elemRes: 50 }
+};
+
 window.PoBEngine = (function () {
-  function compute({ stageId, equipped, relics, diffPenalty, buffsActive, overrideSwap, getRollFn, hasRangeFn, getStarsFn, getSocketsFn }) {
+  function compute({
+    stageId, equipped, relics, diffPenalty, config, mainSkillInfo,
+    overrideSwap, getRollFn, hasRangeFn, getStarsFn, getSocketsFn
+  }) {
+    const cfg = Object.assign({
+      enemyType: "boss",
+      unholyForm: true,
+      chainRipDr: true,
+      coffeeMug: false,
+      lowLife: false,
+      enemyBleeding: true,
+      enemyStunned: false,
+      enemyFrozen: false,
+      enemyPoisoned: false,
+      enemyBurning: false,
+      enemyArmorBreak: true
+    }, config || {});
+
     const inc = typeof window.getIncarnationBonuses === "function"
       ? window.getIncarnationBonuses()
       : { str: 0, vit: 0, life: 0, allRes: 0, resCap: 75, ias: 0, moveSpeed: 0, lifeSteal: 0, physDmg: 0, crit: 0, critDmg: 0, armor: 0, dr: 0, points: 0 };
@@ -22,7 +46,7 @@ window.PoBEngine = (function () {
     else if (stageId === "gear-5") { charLvl = 100; baseStr = 400; baseVit = 0; }
 
     const raw = {};
-    const sources = {}; // sid -> [{ value, source, name }]
+    const sources = {};
     const g = k => Number(raw[k] || 0);
     const add = (k, v, srcType = "Base", srcName = "") => {
       if (!v) return;
@@ -40,7 +64,7 @@ window.PoBEngine = (function () {
     add("life_flat", 1000, "Base", "Base Life");
     add("mana_flat", 180, "Base", "Base Mana");
     add("defense_base", 120, "Base", "Base Armor");
-    add("attack_dmg_base", 45, "Base", "Base Unarmed/Weapon");
+    add("attack_dmg_base", 45, "Base", "Base Weapon/Unarmed");
     raw.attacks_per_second_base = 1.25;
     add("attack_rating_flat", 250, "Base", "Base Attack Rating");
     add("critical_strike_chance_percent", 5, "Base", "Base Crit");
@@ -65,7 +89,7 @@ window.PoBEngine = (function () {
       add("reduced_physical_dmg_taken_percent", inc.dr, "Tree", tName);
     }
 
-    // 1. Equipamentos + Charms (com Rolls + Estrelas + Sockets)
+    // 1. Equipamentos + Charms (Rolls + Estrelas + Sockets)
     for (const entry of equipped) {
       const isSwapped = overrideSwap && entry.overrideKey === overrideSwap.overrideKey;
       const item = isSwapped ? overrideSwap.item : entry.item;
@@ -132,16 +156,23 @@ window.PoBEngine = (function () {
       }
     }
 
-    // 3. Buffs Ativos
-    if (buffsActive) {
+    // 3. Buffs de Combate da Aba Configuration
+    if (cfg.unholyForm) {
       const skBoost = 1 + (g("all_skills_flat") + g("all_skills_flat_class") + g("physical_skills_flat")) * 0.04;
-      add("enhanced_dmg_percent", Math.round(140 * skBoost), "Buff", "Unholy Form + Passivas");
-      add("attack_speed_percent", Math.round(35 * skBoost), "Buff", "Unholy Form / Rage");
-      add("life_stolen_per_hit_percent", 4, "Buff", "Hunger For Blood");
-      add("reduced_physical_dmg_taken_percent", 15, "Buff", "Chain Rip / Boss DR");
+      add("enhanced_dmg_percent", Math.round(140 * skBoost), "Config", "Unholy Form / Class Buff");
+      add("attack_speed_percent", Math.round(35 * skBoost), "Config", "Unholy Form / Rage");
+      add("life_stolen_per_hit_percent", 4, "Config", "Hunger For Blood / Sustain");
+    }
+    if (cfg.chainRipDr) {
+      add("reduced_physical_dmg_taken_percent", 15, "Config", "Chain Rip / Boss DR");
+    }
+    if (cfg.coffeeMug) {
+      add("movement_speed_percent", 25, "Config", "Coffee Mug Flask");
+    }
+    if (cfg.lowLife) {
+      add("attack_speed_percent", 20, "Config", "Low Life (<40% HP)");
     }
 
-    // Helper para juntar fontes de vários sids (usado no hover breakdown de Calcs!)
     function getSources(sids, extraRows = []) {
       const out = [];
       for (const sid of sids) {
@@ -153,7 +184,7 @@ window.PoBEngine = (function () {
       return out;
     }
 
-    // 4. Resolver totais
+    // 4. Atributos
     const allAttr = g("all_attributes_flat");
     const allAttrPct = g("all_attributes_percent");
     const totalStr = Math.round((g("strength_flat") + allAttr + g("strength_based_on_level_flat") * charLvl) * (1 + (g("strength_increase_percent") + g("strength_percent") + allAttrPct) / 100));
@@ -167,6 +198,7 @@ window.PoBEngine = (function () {
     const totalArmor = Math.round(defBase * (1 + defPct / 100));
     const totalAR = Math.round((g("attack_rating_flat") + g("attack_rating_based_on_level_flat") * charLvl + totalDex * 5) * (1 + g("attack_rating_percent") / 100));
 
+    // 5. 5 Resistências
     const baseCap = inc.resCap + g("max_all_resist_percent");
     const allR = g("all_resist_percent") + g("all_resists_percent");
     const clampR = (val, capBonus) => Math.max(-75, Math.min(baseCap + capBonus, Math.round(val + allR + diffPenalty)));
@@ -178,6 +210,7 @@ window.PoBEngine = (function () {
     const effPoison = clampR(g("poison_resist_percent"), g("max_poison_resist_percent"));
     const avgEffRes = Math.round((effArcane + effFire + effCold + effLight + effPoison) / 5);
 
+    // 6. Ofensivos + Cálculo REAL da Main Skill Selecionada
     const allSkills = g("all_skills_flat") + g("all_skills_flat_class");
     const physSkills = g("physical_skills_flat") + g("melee_skills_flat");
     const ed = Math.round(g("enhanced_dmg_percent") + g("enhanced_dmg_based_on_level_percent") * charLvl + g("physical_dmg_percent") + g("physical_skill_dmg_percent"));
@@ -185,6 +218,7 @@ window.PoBEngine = (function () {
     const ias = Math.round(g("attack_speed_percent"));
     const totalIas = Math.round(g("total_attack_speed_percent"));
     const fcr = Math.round(g("faster_cast_rate_percent") + g("total_faster_cast_rate_percent"));
+    const cdr = Math.round(g("cooldown_recovery_percent"));
     const moveSpeed = Math.round(g("movement_speed_percent") + fcr * (g("faster_cast_rate_percent_converted_to_movement_speed_percent") / 100));
     const crit = Math.round(g("critical_strike_chance_percent") + g("crit_chance_percent"));
     const critDmg = Math.round(g("critical_strike_dmg_percent") + g("crit_dmg_percent"));
@@ -195,21 +229,119 @@ window.PoBEngine = (function () {
     const lifeSteal = Math.round((g("life_stolen_per_hit_percent") + g("life_steal_percent")) * 10) / 10;
     const manaSteal = Math.round((g("mana_stolen_per_hit_percent") + g("mana_steal_percent")) * 10) / 10;
 
+    // Resolver Main Skill (nível efetivo, multiplicador, sinergias, tipo de dano e velocidade)
+    let skillName = "Basic Attack";
+    let skillEffLvl = 1;
+    let skillDmgType = "Physical";
+    let skillMultPct = 100;
+    let skillFlatDmg = 0;
+    let synergyBonusPct = 0;
+    let speedScaler = "aps";
+    const skillSources = [];
+
+    if (mainSkillInfo && mainSkillInfo.name) {
+      skillName = mainSkillInfo.name;
+      const meta = mainSkillInfo.meta;
+      skillDmgType = (meta?.damageType && meta.damageType[0]) || "Physical";
+      speedScaler = meta?.speedScaler || "aps";
+
+      const elemSkillKey = `${skillDmgType.toLowerCase()}_skills_flat`;
+      const extraSk = allSkills + (skillDmgType === "Physical" ? physSkills : g(elemSkillKey));
+      skillEffLvl = Math.max(1, (mainSkillInfo.baseLvl || 1) + extraSk);
+      skillSources.push({ value: mainSkillInfo.baseLvl || 1, source: "Skill", name: `${skillName} (Alocado)` });
+      if (extraSk > 0) skillSources.push({ value: extraSk, source: "Gear", name: `+All / ${skillDmgType} Skills` });
+
+      if (meta?.effects?.length) {
+        const dmgEff = meta.effects.find(e => /damage/i.test(e.desc || "")) || meta.effects[0];
+        if (dmgEff) {
+          const val = (dmgEff.startingValue || 0) + (dmgEff.perLevelValue || 0) * skillEffLvl;
+          if (dmgEff.mark === "%") {
+            skillMultPct = Math.max(100, Math.round(val));
+            skillSources.push({ value: skillMultPct, source: "Main Skill", name: `${skillName} Lv ${skillEffLvl} (${dmgEff.desc})` });
+          } else {
+            skillFlatDmg = Math.max(20, Math.round(val));
+            skillSources.push({ value: skillFlatDmg, source: "Main Skill", name: `${skillName} Lv ${skillEffLvl} (Flat)` });
+          }
+        }
+      }
+
+      if (mainSkillInfo.synergies && mainSkillInfo.synergies.length) {
+        for (const sy of mainSkillInfo.synergies) {
+          if (sy.pts > 0 && sy.perLvl > 0) {
+            const b = Math.round(sy.pts * sy.perLvl);
+            synergyBonusPct += b;
+            skillSources.push({ value: b, source: "Synergy", name: `${sy.name} (Lv ${sy.pts} × ${sy.perLvl}%)` });
+          }
+        }
+      }
+    }
+
+    // Condições do inimigo (Configuration -> For Effective DPS)
+    let condBonusPct = 0;
+    if (cfg.enemyBleeding) {
+      const v = g("extra_dmg_to_bleeding_percent") + g("extra_physical_dmg_to_bleeding_percent");
+      if (v > 0) { condBonusPct += v; add("cond_bonus", v, "Config", "Enemy Bleeding"); }
+    }
+    if (cfg.enemyStunned) {
+      const v = g("extra_dmg_to_stunned_percent");
+      if (v > 0) { condBonusPct += v; add("cond_bonus", v, "Config", "Enemy Stunned"); }
+    }
+    if (cfg.enemyFrozen) {
+      const v = g("extra_dmg_to_deep_frozen_percent") + g("extra_cold_dmg_to_frostbitten_percent");
+      if (v > 0) { condBonusPct += v; add("cond_bonus", v, "Config", "Enemy Frozen"); }
+    }
+    if (cfg.enemyPoisoned) {
+      const v = g("extra_dmg_to_poisoned_percent") + g("extra_poison_dmg_to_poisoned_percent");
+      if (v > 0) { condBonusPct += v; add("cond_bonus", v, "Config", "Enemy Poisoned"); }
+    }
+    if (cfg.enemyBurning) {
+      const v = g("extra_dmg_to_burning_percent") + g("extra_fire_dmg_to_burning_percent");
+      if (v > 0) { condBonusPct += v; add("cond_bonus", v, "Config", "Enemy Burning"); }
+    }
+
+    // Defesa do Inimigo (Enemy Preset)
+    const enemy = window.ENEMY_PRESETS[cfg.enemyType] || window.ENEMY_PRESETS.boss;
+    const isPhysical = skillDmgType === "Physical";
     const weaponAvg = g("attack_dmg_base") + (g("min_weapon_damage_flat") + g("max_weapon_damage_flat")) / 2 + g("attack_dmg_based_on_level_flat") * charLvl;
     const flatPhys = g("additive_physical_dmg_flat") + g("physical_dmg_flat");
-    const aps = Math.max(0.4, g("attacks_per_second_base") * (1 + Math.max(-50, ias + totalIas) / 100));
-    const estDps = Math.round(
-      (weaponAvg + flatPhys) *
-      (1 + (ed + attackDmgPct) / 100) *
-      (1 + totalStr * 0.008) *
-      (1 + (allSkills + physSkills) * 0.085) *
-      (1 + Math.min(1, crit / 100) * (Math.max(100, critDmg) / 100 - 1)) *
-      (1 + Math.min(1, deadlyChance / 100) * (deadlyDmg / 100)) *
-      (crushing >= 5 ? 1.25 : 1 + crushing * 0.045) *
-      (1 + Math.min(100, ignoreDef) * 0.0035) *
-      aps * 12
-    );
 
+    let rate = Math.max(0.4, g("attacks_per_second_base") * (1 + Math.max(-50, ias + totalIas) / 100));
+    if (speedScaler === "fcr") {
+      rate = Math.max(0.5, 1.4 * (1 + Math.max(0, fcr) / 100));
+    }
+
+    let avgHit = 0;
+    if (isPhysical) {
+      const effPhysMit = Math.max(0, enemy.physMit * (1 - Math.min(100, ignoreDef) / 100) * (cfg.enemyArmorBreak && crushing > 0 ? 0.5 : 1));
+      avgHit =
+        (weaponAvg + flatPhys + skillFlatDmg) *
+        (skillMultPct / 100) *
+        (1 + synergyBonusPct / 100) *
+        (1 + (ed + attackDmgPct + condBonusPct) / 100) *
+        (1 + totalStr * 0.008) *
+        (1 + Math.min(1, crit / 100) * (Math.max(100, critDmg) / 100 - 1)) *
+        (1 + Math.min(1, deadlyChance / 100) * (deadlyDmg / 100)) *
+        (1 - effPhysMit);
+    } else {
+      const elemKey = skillDmgType.toLowerCase();
+      const elemPct = g(`${elemKey}_skill_dmg_percent`) + g("magic_skill_dmg_percent");
+      const elemFlat = g(`${elemKey}_skill_dmg_flat`) + g("magic_skill_dmg_flat") + g(`additive_${elemKey}_dmg_flat`);
+      const enemyPen = g(`enemy_${elemKey}_resist_percent`) + g("enemy_all_resist_percent");
+      const effEnemyRes = Math.max(-50, enemy.elemRes - enemyPen);
+      avgHit =
+        (Math.max(60, skillFlatDmg) + elemFlat) *
+        (skillMultPct / 100) *
+        (1 + synergyBonusPct / 100) *
+        (1 + (elemPct + condBonusPct) / 100) *
+        (1 + totalInt * 0.009) *
+        (1 + Math.min(1, crit / 100) * (Math.max(100, critDmg) / 100 - 1)) *
+        (1 - effEnemyRes / 100);
+    }
+
+    const estDps = Math.max(1, Math.round(avgHit * rate));
+    avgHit = Math.max(1, Math.round(avgHit));
+
+    // 7. Vida, Mana e eHP
     const hp = Math.round((g("life_flat") + g("life_based_on_level_flat") * charLvl + totalVit * 18) * (1 + g("life_percent") / 100));
     const mana = Math.round((g("mana_flat") + g("mana_based_on_level_flat") * charLvl + totalEnergy * 6) * (1 + g("mana_percent") / 100));
     const dr = Math.round(g("reduced_physical_dmg_taken_percent") + g("reduced_all_dmg_taken_percent") + g("dmg_reduction_percent"));
@@ -222,10 +354,12 @@ window.PoBEngine = (function () {
 
     return {
       raw, sources, getSources, diffPenalty, charLvl, incPts: inc.points, resCap: baseCap,
+      skillName, skillEffLvl, skillDmgType, skillMultPct, synergyBonusPct, skillSources, avgHit,
+      enemyLabel: enemy.label,
       totalStr, totalDex, totalInt, totalVit, totalEnergy, totalArmor, totalAR,
       armorMitPct: Math.round(armorMit * 100),
-      aps: Number(aps.toFixed(2)),
-      allSkills, physSkills, ed, attackDmgPct, ias, fcr, cdr: Math.round(g("cooldown_recovery_percent")),
+      aps: Number(rate.toFixed(2)),
+      allSkills, physSkills, ed, attackDmgPct, ias, fcr, cdr,
       moveSpeed, crit, critDmg, deadlyChance, deadlyDmg, crushing, ignoreDef,
       lifeSteal, manaSteal, dr, magicDr,
       fhr: Math.round(g("faster_hit_recovery_percent")),
