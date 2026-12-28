@@ -33,7 +33,7 @@
     <div class="home-bottom-left">
       <div class="side-update-row">
         <button type="button" id="home-check-update" class="pob-btn mini" style="flex:1;">🔄 Check Update</button>
-        <span id="home-version-lbl" class="muted" style="font-size:10.5px;">v1.4.1</span>
+        <span id="home-version-lbl" class="muted" style="font-size:10.5px;">v1.5.0</span>
       </div>
       <div id="home-update-msg" class="update-msg"></div>
     </div>
@@ -97,10 +97,18 @@
       <!-- Feed de Status Ao Vivo (PoB) -->
       <div class="side-stats-feed" id="sidebar-stats"></div>
 
+      <div class="main-skill-box setup-box">
+        <label for="setup-select" class="ms-lbl">Setup / Loadout:</label>
+        <div class="setup-row">
+          <select id="setup-select" class="pob-select ms-select"></select>
+          <button type="button" id="setup-manage-btn" class="pob-btn mini" title="Manage Setups">Manage...</button>
+        </div>
+      </div>
+
       <div class="side-update-box">
         <div class="side-update-row">
           <button type="button" id="btn-check-update" class="pob-btn mini" style="flex:1;">🔄 Check Update</button>
-          <span id="app-version-lbl" class="muted" style="font-size:10.5px;">v1.4.1</span>
+          <span id="app-version-lbl" class="muted" style="font-size:10.5px;">v1.5.0</span>
         </div>
         <div id="update-status-msg" class="update-msg"></div>
       </div>
@@ -279,11 +287,69 @@
           <button type="button" class="pob-btn" data-cx="cx-filters">📋 Loot Filters (Butcher)</button>
         </div>
         <div class="codex-search-row">
-          <input type="text" id="codex-search" class="pob-input search-wide" placeholder="Buscar no Codex..." />
+          <input type="text" id="codex-search" class="pob-input search-wide" placeholder="Buscar no Codex (use | para combinar filtros, ex: physical | life | speed)..." />
         </div>
         <div id="codex-body" class="codex-body"></div>
       </section>
     </main>
+  </div>
+
+  <!-- MODAL: MANAGE SETUPS (PoB-STYLE) -->
+  <div id="setup-manage-modal" class="modal-backdrop">
+    <div class="modal-box setup-manage-box" role="dialog" aria-modal="true" aria-labelledby="setup-manage-title">
+      <div class="modal-head">
+        <h3 id="setup-manage-title">Manage Setups</h3>
+        <button type="button" id="setup-manage-close" class="pob-btn mini">✕</button>
+      </div>
+      <div class="setup-manage-body">
+        <div id="setup-manage-list" class="setup-manage-list"></div>
+        <div class="setup-manage-btns">
+          <button type="button" id="sm-switch" class="pob-btn gold">Load Setup</button>
+          <button type="button" id="sm-new" class="pob-btn">New</button>
+          <button type="button" id="sm-copy" class="pob-btn">Copy</button>
+          <button type="button" id="sm-rename" class="pob-btn">Rename</button>
+          <button type="button" id="sm-up" class="pob-btn">Move Up</button>
+          <button type="button" id="sm-down" class="pob-btn">Move Down</button>
+          <button type="button" id="sm-delete" class="pob-btn danger">Delete</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: KEY DETAIL -->
+  <div id="key-detail-modal" class="modal-backdrop">
+    <div class="modal-box boss-detail-box" role="dialog" aria-modal="true" aria-labelledby="key-detail-title">
+      <div class="modal-head">
+        <h3 id="key-detail-title">Key Details</h3>
+        <button type="button" id="key-detail-close" class="pob-btn mini">✕</button>
+      </div>
+      <div id="key-detail-body" class="boss-detail-body"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: RUNEWORD DETAIL & RECOMMENDED BASES -->
+  <div id="runeword-detail-modal" class="modal-backdrop">
+    <div class="modal-box boss-detail-box" role="dialog" aria-modal="true" aria-labelledby="rw-detail-title">
+      <div class="modal-head">
+        <h3 id="rw-detail-title">Runeword</h3>
+        <button type="button" id="rw-detail-close" class="pob-btn mini">✕</button>
+      </div>
+      <div id="rw-detail-body" class="boss-detail-body"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: BOSS DETAIL & LOOT (mistersleepycat style) -->
+  <div id="boss-detail-modal" class="modal-backdrop">
+    <div class="modal-box boss-detail-box" role="dialog" aria-modal="true" aria-labelledby="boss-detail-title">
+      <div class="modal-head">
+        <h3 id="boss-detail-title">Boss Loot</h3>
+        <button type="button" id="boss-detail-close" class="pob-btn mini">✕</button>
+      </div>
+      <div class="boss-detail-search-bar">
+        <input type="text" id="boss-detail-search" class="pob-input search-wide" placeholder="Filtrar itens deste boss (use | para combinar, ex: heroic | ss)..." />
+      </div>
+      <div id="boss-detail-body" class="boss-detail-body"></div>
+    </div>
   </div>
 
   <!-- MODAL: SELETOR DE ITENS / AUGMENTS -->
@@ -408,6 +474,7 @@
   <script src="data/classes_db.js"></script>
   <script src="data/skills_meta_db.js"></script>
   <script src="data/skill_scaling.js"></script>
+  <script src="data/subskill_effects_db.js"></script>
   <script src="data/trees_db.js"></script>
   <script src="data/catalog_db.js"></script>
   <script src="data/item_weapon_details.js"></script>
@@ -422,8 +489,10 @@
   <script src="data/runewords_db.js"></script>
   <script src="data/runeword_sprites.js"></script>
   <script src="data/boot_runeword_stats.js"></script>
+  <script src="data/runeword_bases_db.js"></script>
   <script src="data/keys_db.js"></script>
   <script src="data/codex_extra_db.js"></script>
+  <script src="data/bosses_db.js"></script>
   <script src="data/filters.js"></script>
   <script src="data/calc_engine.js"></script>
   <script src="app.js"></script>

@@ -142,6 +142,98 @@ window.PoBEngine = (function () {
       for (const { sid, value } of buff.stats) add(sid, value, "Buff", `${buff.name} · ${buff.source}`);
     }
 
+    // 3. Pentagram Sub-Skills da Main Skill
+    let subtreeDmgPct = 0;
+    let skillMoreIasPct = 0;
+    let subskillPts = 0;
+    const pentagramSources = [];
+    if (mainSkillInfo?.subskills?.length) {
+      for (const sub of mainSkillInfo.subskills) {
+        if (!sub.pts) continue;
+        subskillPts += sub.pts;
+        const eff = sub.effects;
+        const keys = eff ? [...new Set([...Object.keys(eff.base || {}), ...Object.keys(eff.perRank || {})])] : [];
+        const parts = [];
+        for (const k of keys) {
+          const val = Number(eff.base?.[k] || 0) + Number(eff.perRank?.[k] || 0) * sub.pts;
+          if (!val) continue;
+          const label = `${sub.name} (${sub.pts}/${sub.max})`;
+          if (k === "subtree_damage" || k === "weapon_subtree_damage" || k === "elemental_subtree_damage") {
+            subtreeDmgPct += val;
+            parts.push(`+${val}% Skill Dmg`);
+          } else if (k === "physical_skill_damage") {
+            add("enhanced_dmg_percent", val, "Pentagram", label);
+            parts.push(`+${val}% Phys Dmg`);
+          } else if (/^(arcane|fire|cold|lightning|poison|magic|elemental)_skill_damage$/.test(k)) {
+            const el = k.replace("_skill_damage", "");
+            if (el === "elemental") {
+              for (const t of ["fire", "cold", "lightning", "arcane"]) add(`${t}_skill_dmg_percent`, val, "Pentagram", label);
+            } else {
+              add(`${el}_skill_dmg_percent`, val, "Pentagram", label);
+            }
+            parts.push(`+${val}% ${el} Dmg`);
+          } else if (k === "crit_chance" || k === "spell_crit_chance") {
+            add("critical_strike_chance_percent", val, "Pentagram", label);
+            parts.push(`+${val}% Crit`);
+          } else if (k === "crit_damage" || k === "spell_crit_damage") {
+            add("critical_strike_dmg_percent", val, "Pentagram", label);
+            parts.push(`+${val}% Crit Dmg`);
+          } else if (k === "increased_attack_speed") {
+            add("attack_speed_percent", val, "Pentagram", label);
+            parts.push(`+${val}% IAS`);
+          } else if (k === "skill_attack_speed_more") {
+            skillMoreIasPct += val;
+            parts.push(`+${val}% More IAS`);
+          } else if (k === "faster_cast_rate") {
+            add("faster_cast_rate_percent", val, "Pentagram", label);
+            parts.push(`+${val}% FCR`);
+          } else if (k === "cooldown_reduction_pct") {
+            add("cooldown_recovery_percent", val, "Pentagram", label);
+            parts.push(`+${val}% CDR`);
+          } else if (k === "movement_speed") {
+            add("movement_speed_percent", val, "Pentagram", label);
+            parts.push(`+${val}% MS`);
+          } else if (k === "attack_rating_pct") {
+            add("attack_rating_percent", val, "Pentagram", label);
+            parts.push(`+${val}% AR`);
+          } else if (k === "all_damage_taken_reduced_pct") {
+            add("reduced_all_dmg_taken_percent", val, "Pentagram", label);
+            parts.push(`+${val}% DR`);
+          } else if (k === "extra_damage_stunned") {
+            add("extra_dmg_to_stunned_percent", val, "Pentagram", label);
+            parts.push(`+${val}% vs Stunned`);
+          } else if (k === "extra_damage_bleeding") {
+            add("extra_dmg_to_bleeding_percent", val, "Pentagram", label);
+            parts.push(`+${val}% vs Bleeding`);
+          } else if (k === "extra_damage_burning") {
+            add("extra_dmg_to_burning_percent", val, "Pentagram", label);
+            parts.push(`+${val}% vs Burning`);
+          } else if (k === "extra_damage_poisoned") {
+            add("extra_dmg_to_poisoned_percent", val, "Pentagram", label);
+            parts.push(`+${val}% vs Poisoned`);
+          } else if (k === "extra_damage_bosses" && (cfg.enemyType === "boss" || cfg.enemyType === "uber")) {
+            add("combat_damage_percent", val, "Pentagram", label);
+            parts.push(`+${val}% vs Boss`);
+          } else if (k === "armor_break" || k === "physical_break") {
+            add("target_defense_ignored_percent", val, "Pentagram", label);
+            parts.push(`+${val}% Armor Break`);
+          } else if (/^(arcane|fire|cold|lightning|poison)_break$/.test(k)) {
+            const el = k.replace("_break", "");
+            add(`enemy_${el}_resist_percent`, val, "Pentagram", label);
+            parts.push(`-${val}% Enemy ${el} Res`);
+          } else if (k === "elemental_break") {
+            add("enemy_all_resist_percent", val, "Pentagram", label);
+            parts.push(`-${val}% Enemy Elem Res`);
+          }
+        }
+        pentagramSources.push({
+          value: parts.length ? parts.join(", ") : `${sub.pts}/${sub.max}`,
+          source: "Pentagram",
+          name: `${sub.name} (${sub.pts}/${sub.max})`
+        });
+      }
+    }
+
     function getSources(sids, extraRows = []) {
       const out = [];
       for (const sid of sids) {
@@ -253,6 +345,10 @@ window.PoBEngine = (function () {
           }
         }
       }
+
+      if (subtreeDmgPct > 0) {
+        skillSources.push({ value: subtreeDmgPct, source: "Pentagram", name: `Sub-Skill Damage Bonus (+${subtreeDmgPct}%)` });
+      }
     }
 
     const conditions = [
@@ -280,7 +376,7 @@ window.PoBEngine = (function () {
     const weaponAvg = g("attack_dmg_base") + (g("min_weapon_damage_flat") + g("max_weapon_damage_flat")) / 2 + g("attack_dmg_based_on_level_flat") * charLvl;
     const flatPhys = g("additive_physical_dmg_flat") + g("physical_dmg_flat");
 
-    let rate = Math.max(0.4, g("attacks_per_second_base") * (1 + Math.max(-50, ias + totalIas) / 100));
+    let rate = Math.max(0.4, g("attacks_per_second_base") * (1 + Math.max(-50, ias + totalIas) / 100) * (1 + skillMoreIasPct / 100));
     if (speedScaler === "fcr") {
       rate = Math.max(0.5, 1.4 * (1 + Math.max(0, fcr) / 100));
     }
@@ -292,6 +388,7 @@ window.PoBEngine = (function () {
         (weaponAvg + flatPhys + skillFlatDmg) *
         (skillMultPct / 100) *
         (1 + synergyBonusPct / 100) *
+        (1 + subtreeDmgPct / 100) *
         (1 + (ed + attackDmgPct + orbitalDamagePct + condBonusPct) / 100) *
         (1 + totalStr * 0.008) *
         (1 + Math.min(1, crit / 100) * (Math.max(100, critDmg) / 100 - 1)) *
@@ -307,6 +404,7 @@ window.PoBEngine = (function () {
         ((skillHasFlatDamage ? skillFlatDmg : 60) + elemFlat) *
         (skillMultPct / 100) *
         (1 + synergyBonusPct / 100) *
+        (1 + subtreeDmgPct / 100) *
         (1 + (elemPct + orbitalDamagePct + condBonusPct) / 100) *
         (1 + totalInt * 0.009) *
         (1 + Math.min(1, crit / 100) * (Math.max(100, critDmg) / 100 - 1)) *
@@ -329,7 +427,7 @@ window.PoBEngine = (function () {
 
     return {
       raw, sources, getSources, diffPenalty, charLvl, incPts: inc.points, resCap: baseCap,
-      skillName, skillEffLvl, skillDmgType, skillMultPct, skillDamageKnown, synergyBonusPct, skillSources, avgHit,
+      skillName, skillEffLvl, skillDmgType, skillMultPct, skillDamageKnown, synergyBonusPct, skillSources, subskillPts, pentagramSources, avgHit,
       enemyLabel: enemy.label,
       totalStr, totalDex, totalInt, totalVit, totalEnergy, totalArmor, totalAR,
       armorMitPct: Math.round(armorMit * 100),
