@@ -27,14 +27,52 @@
   const ATTRIBUTES = ["strength", "dexterity", "intelligence", "vitality", "energy"];
   const BUFF_STATS = {
     "damage": "combat_damage_percent",
+    "attack damage": "attack_dmg_percent",
+    "attack rating": "attack_rating_percent",
     "attack speed": "attack_speed_percent",
     "cast speed": "faster_cast_rate_percent",
+    "faster cast rate": "faster_cast_rate_percent",
     "movement speed": "movement_speed_percent",
     "physical damage reduction": "reduced_physical_dmg_taken_percent",
+    "damage reduction": "reduced_all_dmg_taken_percent",
+    "magic damage reduction": "reduced_magic_dmg_taken_percent",
+    "all resistances": "all_resist_percent",
+    "defense": "defense_percent",
+    "life": "life_percent",
+    "mana": "mana_percent",
+    "magic skill damage": "magic_skill_dmg_percent",
+    "arcane skill damage": "arcane_skill_dmg_percent",
+    "arcane damage": "arcane_skill_dmg_percent",
+    "fire skill damage": "fire_skill_dmg_percent",
+    "fire damage": "fire_skill_dmg_percent",
+    "cold skill damage": "cold_skill_dmg_percent",
+    "cold damage": "cold_skill_dmg_percent",
+    "lightning skill damage": "lightning_skill_dmg_percent",
+    "lightning damage": "lightning_skill_dmg_percent",
+    "poison skill damage": "poison_skill_dmg_percent",
+    "poison damage": "poison_skill_dmg_percent",
+    "critical strike chance": "critical_strike_chance_percent",
+    "critical strike damage": "critical_strike_dmg_percent",
+    "spell critical chance": "critical_strike_chance_percent",
+    "spell critical damage": "critical_strike_dmg_percent",
     "increased orbiting skill damage": "orbiting_skill_dmg_percent",
     "increased orbital spell damage": "orbital_spell_dmg_percent",
     "life replenish": "life_replenish_percent",
-    "life steal": "life_steal_percent"
+    "life replenish by": "life_replenish_percent",
+    "mana replenish": "mana_replenish_percent",
+    "life steal": "life_steal_percent",
+    "magic find": "magic_find_percent",
+    "reduction": "reduced_physical_dmg_taken_percent"
+  };
+  const BUFF_FLAT_STATS = {
+    "fire damage": "fire_skill_dmg_flat",
+    "lightning damage": "lightning_skill_dmg_flat",
+    "arcane damage": "arcane_skill_dmg_flat",
+    "cold damage": "cold_skill_dmg_flat",
+    "physical damage": "additive_physical_dmg_flat",
+    "energy": "energy_flat",
+    "arcane break": "enemy_arcane_resist_percent",
+    "gold amount": "extra_gold_from_kills_percent"
   };
   const POTION_BUFF_STATS = {
     ...BUFF_STATS,
@@ -50,6 +88,72 @@
     "strength increased by": "strength_flat",
     "vitality increased by": "vitality_flat",
     "all skills increased by": "all_skills_flat"
+  };
+
+  const PASSIVE_PCT_STATS = {
+    "all resistances": "all_resist_percent",
+    "arcane break": "enemy_arcane_resist_percent",
+    "cold break": "enemy_cold_resist_percent",
+    "armor break": "target_defense_ignored_percent",
+    "attack damage": "attack_dmg_percent",
+    "attack rating": "attack_rating_percent",
+    "attack speed": "attack_speed_percent",
+    "critical strike chance": "critical_strike_chance_percent",
+    "critical strike damage": "critical_strike_dmg_percent",
+    "damage": "combat_damage_percent",
+    "damage reduction": "reduced_all_dmg_taken_percent",
+    "defense": "defense_percent",
+    "dodge chance": "dodge_chance_percent",
+    "faster cast rate": "faster_cast_rate_percent",
+    "skill haste": "cooldown_recovery_percent",
+    "burning damage": "ailment_damage_percent",
+    "bleeding damage": "ailment_damage_percent",
+    "poisoned damage": "ailment_damage_percent",
+    "reduction": "reduced_physical_dmg_taken_percent",
+    "life": "life_percent",
+    "life replenish": "life_replenish_percent",
+    "life steal": "life_stolen_per_hit_percent",
+    "magic find": "magic_find_percent",
+    "magic skill damage": "magic_skill_dmg_percent",
+    "mana": "mana_percent",
+    "mana replenish": "mana_replenish_percent",
+    "mana steal": "mana_stolen_per_hit_percent",
+    "movement speed": "movement_speed_percent",
+    "physical damage reduction": "reduced_physical_dmg_taken_percent",
+    "arcane damage": "arcane_skill_dmg_percent",
+    "arcane skill damage": "arcane_skill_dmg_percent",
+    "cold damage": "cold_skill_dmg_percent",
+    "cold skill damage": "cold_skill_dmg_percent",
+    "fire damage": "fire_skill_dmg_percent",
+    "fire skill damage": "fire_skill_dmg_percent",
+    "lightning damage": "lightning_skill_dmg_percent",
+    "lightning skill damage": "lightning_skill_dmg_percent",
+    "poison damage": "poison_skill_dmg_percent",
+    "poison skill damage": "poison_skill_dmg_percent"
+  };
+  const PASSIVE_FLAT_STATS = {
+    "attack rating": "attack_rating_flat",
+    "damage": "additive_physical_dmg_flat",
+    "physical damage": "additive_physical_dmg_flat",
+    "energy": "energy_flat",
+    "vitality increased by": "vitality_flat",
+    "faster cast rate": "faster_cast_rate_percent",
+    "life": "life_flat",
+    "mana": "mana_flat",
+    "mana replenish": "mana_per_second_flat",
+    "arcane damage": "arcane_skill_dmg_flat",
+    "cold damage": "cold_skill_dmg_flat",
+    "fire damage": "fire_skill_dmg_flat",
+    "lightning damage": "lightning_skill_dmg_flat",
+    "poison damage": "poison_skill_dmg_flat",
+    "all skills": "all_skills_flat",
+    "all skills increased by": "all_skills_flat",
+    "arcane break": "enemy_arcane_resist_percent",
+    "armor increased by": "armor_flat",
+    "gold amount": "extra_gold_from_kills_percent",
+    "life after kill": "life_after_kill_flat",
+    "mana after kill": "mana_after_kill_flat",
+    "strength increased by": "strength_flat"
   };
 
   const SLOT_KEYS = [
@@ -210,7 +314,7 @@
   const SETUP_KEYS = [
     "level", "diffPenalty", "mainSkillKey", "attributes", "config",
     "skills", "subskills", "incarnation", "ether",
-    "gear", "rolls", "stars", "sockets", "augment"
+    "gear", "rolls", "stars", "sockets", "augments", "augment", "augmentLevel"
   ];
 
   function extractSetupData(src) {
@@ -272,7 +376,9 @@
       rolls: {}, // { "slot:weapon": { statIdx: val } }
       stars: {}, // { "slot:weapon": 0..5 }
       sockets: {}, // { "slot:weapon": ["ruby", ...] }
-      augment: null
+      augments: {}, // { "slot:weapon": { augment, level } }
+      augment: null,
+      augmentLevel: 7
     };
     base.activeSetupId = "setup_1";
     base.setups = [{ id: "setup_1", name: "Setup 1", data: extractSetupData(base) }];
@@ -282,6 +388,10 @@
   function hydrateSetupFields(raw) {
     const def = defaultState();
     const merged = Object.assign({}, def, raw || {});
+    merged.augments = Object.assign({}, raw?.augments || {});
+    if (raw?.augment && !Object.keys(merged.augments).length) {
+      merged.augments["slot:weapon"] = { augment: raw.augment, level: Math.max(1, Math.min(7, Number(raw.augmentLevel) || 7)) };
+    }
     const boots = merged.gear?.["slot:boots"];
     if (boots?.rarity === "runeword" && !boots.st?.length && BOOT_RUNEWORD_STATS[boots.k]) {
       merged.gear = { ...merged.gear, "slot:boots": { ...boots, st: BOOT_RUNEWORD_STATS[boots.k] } };
@@ -745,7 +855,8 @@
     "to armor": "armor_flat", "to defense": "defense_base", "to attack rating": "attack_rating_flat",
     "physical damage reduction": "reduced_physical_dmg_taken_percent",
     "increased orbiting skill damage": "orbiting_skill_dmg_percent",
-    "increased orbital spell damage": "orbital_spell_dmg_percent"
+    "increased orbital spell damage": "orbital_spell_dmg_percent",
+    "increased total magic find": "magic_find_percent"
   };
   for (const type of ["arcane", "cold", "fire", "lightning", "magic", "poison"]) {
     treeEffects[`increased ${type} skill damage`] = `${type}_skill_dmg_percent`;
@@ -753,22 +864,33 @@
     treeEffects[`to ${type} resistance`] = `${type}_resist_percent`;
   }
 
-  function getIncarnationBonuses(allocated) {
+  function getTreeBonuses(incAllocated, etherAllocated = []) {
     const stats = {};
     let resCap = 75;
-    for (const id of allocated) {
-      const node = TREES.incarnation.byId.get(id);
-      for (const line of node?.e || []) {
-        const parts = line.match(/^([+-]?\d+(?:\.\d+)?)(?:%)?\s+(.+)$/);
-        if (!parts) continue;
-        const value = Number(parts[1]);
-        const effect = parts[2].toLowerCase();
-        if (effect === "cap on all resistances") resCap = Math.min(resCap, value);
-        const stat = treeEffects[effect];
-        if (stat) stats[stat] = (stats[stat] || 0) + value;
+    const applyTree = (tree, allocated) => {
+      for (const id of allocated || []) {
+        const node = tree.byId.get(id);
+        for (const line of node?.e || []) {
+          const parts = line.match(/^([+-]?\d+(?:\.\d+)?)(?:%)?\s+(.+)$/);
+          if (parts) {
+            const value = Number(parts[1]);
+            const effect = parts[2].toLowerCase();
+            if (effect === "cap on all resistances") resCap = Math.min(resCap, value);
+            const stat = treeEffects[effect];
+            if (stat) stats[stat] = (stats[stat] || 0) + value;
+          } else if (node?.v != null) {
+            const effect = line.trim().toLowerCase();
+            const stat = treeEffects[effect];
+            if (stat) stats[stat] = (stats[stat] || 0) + Number(node.v);
+          }
+        }
       }
-    }
-    return { stats, resCap, points: allocated.length };
+    };
+    applyTree(TREES.incarnation, incAllocated);
+    applyTree(TREES.ether, etherAllocated);
+    const incPoints = incAllocated?.length || 0;
+    const etherPoints = etherAllocated?.length || 0;
+    return { stats, resCap, points: incPoints + etherPoints, incPoints, etherPoints };
   }
 
   function nodeR(n) {
@@ -1102,6 +1224,31 @@
       `;
     }).join("");
 
+    const prereqsById = {};
+    const dependentsById = {};
+    for (const [aId, bId] of cls.edges || []) {
+      if (!byId[aId] || !byId[bId]) continue;
+      (prereqsById[bId] ||= []).push(aId);
+      (dependentsById[aId] ||= []).push(bId);
+    }
+    const canAllocateSkill = id => {
+      const curSpent = Object.values(state.skills).reduce((a, b) => a + b, 0);
+      if (curSpent >= maxPts) return false;
+      const sk = byId[id];
+      if (!sk) return false;
+      const meta = window.SkillScaling?.metadata(sk, cls.name);
+      const lvlReq = meta?.lvlReq ?? sk.lvl ?? 1;
+      if (state.level < lvlReq) return false;
+      const prereqs = prereqsById[id] || [];
+      if (prereqs.length > 0 && !prereqs.some(p => (state.skills[p] || 0) > 0)) return false;
+      return true;
+    };
+    const hasDependentAllocation = id => (dependentsById[id] || []).some(dep => {
+      if ((state.skills[dep] || 0) <= 0) return false;
+      const depPrereqs = prereqsById[dep] || [];
+      return depPrereqs.every(p => p === id || (state.skills[p] || 0) === 0);
+    });
+
     layer.querySelectorAll(".sk-btn").forEach(btn => {
       const id = Number(btn.dataset.skId);
       const sk = byId[id];
@@ -1110,7 +1257,11 @@
           openSubSkillsModal(sk);
           return;
         }
-        const delta = e.shiftKey ? 5 : 1;
+        if (!canAllocateSkill(id)) return;
+        const curSpent = Object.values(state.skills).reduce((a, b) => a + b, 0);
+        const remaining = Math.max(0, maxPts - curSpent);
+        const delta = Math.min(e.shiftKey ? 5 : 1, remaining);
+        if (delta <= 0) return;
         state.skills[id] = Math.min(sk.max || 20, (state.skills[id] || 0) + delta);
         saveState();
         populateMainSkillSelect();
@@ -1119,8 +1270,13 @@
       });
       btn.addEventListener("contextmenu", e => {
         e.preventDefault();
+        const cur = state.skills[id] || 0;
+        if (cur <= 0) return;
         const delta = e.shiftKey ? 5 : 1;
-        state.skills[id] = Math.max(0, (state.skills[id] || 0) - delta);
+        const minPts = hasDependentAllocation(id) ? 1 : 0;
+        const next = Math.max(minPts, cur - delta);
+        if (next === cur) return;
+        state.skills[id] = next;
         if (state.skills[id] === 0 && sk.subs) {
           for (const sub of sk.subs) delete state.subskills[`${id}:${sub.si}`];
         }
@@ -1513,17 +1669,6 @@
       return `<div class="slot-list-row" data-key="${r.key}" data-label="${r.lbl}" data-fslot="${r.fslot}"><span class="sl-key">${r.lbl}</span><span class="sl-val ${rCls}">${it ? it.name : r.lbl}</span></div>`;
     }).join("");
 
-    // Augment bar
-    const augBtn = document.getElementById("btn-pick-augment");
-    const augDesc = document.getElementById("active-augment-desc");
-    if (state.augment) {
-      augBtn.textContent = `✨ ${state.augment.n}`;
-      augDesc.textContent = state.augment.d || "";
-    } else {
-      augBtn.textContent = "Add an augment";
-      augDesc.textContent = "";
-    }
-
     const bindSlotEl = el => {
       const key = el.dataset.key, lbl = el.dataset.label, fslot = el.dataset.fslot;
       el.addEventListener("mouseenter", e => {
@@ -1554,6 +1699,7 @@
         delete state.rolls[key];
         delete state.stars[key];
         delete state.sockets[key];
+        if (state.augments) delete state.augments[key];
         saveState();
         recalcAll();
         renderItemsView();
@@ -1615,13 +1761,41 @@
       const curS = state.sockets[key] || [];
       let sockHtml = "";
       if (maxS > 0 && window.SOCKET_GEMS) {
-        const opts = Object.entries(window.SOCKET_GEMS);
+        const legacyOpts = Object.entries(window.SOCKET_GEMS).filter(([gk, gv]) => gk !== "none" && !gv.kind);
+        const runeOpts = Object.entries(window.SOCKET_GEMS).filter(([, gv]) => gv.kind === "rune");
+        const crystalOpts = Object.entries(window.SOCKET_GEMS).filter(([, gv]) => gv.kind === "crystal");
         sockHtml = `<div class="sock-grid">` + Array.from({ length: maxS }, (_, i) => {
           const ch = curS[i] || "none";
-          return `<select class="pob-select sock-sel" data-sidx="${i}">` + opts.map(([gk, gv]) => `<option value="${gk}" ${ch === gk ? "selected" : ""}>S${i + 1}: ${gv.label}</option>`).join("") + `</select>`;
+          const renderOpt = ([gk, gv]) => `<option value="${gk}" ${ch === gk ? "selected" : ""}>S${i + 1}: ${gv.label}</option>`;
+          return `<select class="pob-select sock-sel" data-sidx="${i}">
+            <option value="none" ${ch === "none" ? "selected" : ""}>S${i + 1}: Vazio</option>
+            ${runeOpts.length ? `<optgroup label="Runes (${runeOpts.length})">${runeOpts.map(renderOpt).join("")}</optgroup>` : ""}
+            ${crystalOpts.length ? `<optgroup label="Crystals (${crystalOpts.length})">${crystalOpts.map(renderOpt).join("")}</optgroup>` : ""}
+            <optgroup label="Legacy Gems (${legacyOpts.length})">${legacyOpts.map(renderOpt).join("")}</optgroup>
+          </select>`;
         }).join("") + `</div>`;
       }
-      extraHtml = `<div class="stars-bar"><span>Stars (${stars}★ = +${stars * 10}%):</span><div>${sBtns}</div></div>${sockHtml}`;
+      const augEntry = state.augments?.[key];
+      const augObj = augEntry?.augment;
+      const augLv = Math.max(1, Math.min(7, Number(augEntry?.level) || 7));
+      const augStatSummary = augObj
+        ? (augObj.c || []).map((c, idx) => `${augObj.l?.[augLv - 1]?.[idx] ?? ""} ${c}`.trim()).join(" · ")
+        : "";
+      const augHtml = `
+        <div class="insp-augment-box">
+          <div class="insp-augment-row">
+            <span class="aug-lbl">AUGMENT</span>
+            <button type="button" id="insp-pick-augment" class="pob-btn mini">${augObj ? `✨ ${augObj.n}` : "Add Augment"}</button>
+            ${augObj ? `
+              <select id="insp-augment-lvl" class="pob-select" style="width:auto;">
+                ${[1, 2, 3, 4, 5, 6, 7].map(lv => `<option value="${lv}" ${lv === augLv ? "selected" : ""}>Lv ${lv}</option>`).join("")}
+              </select>
+              <button type="button" id="insp-clear-augment" class="pob-btn mini danger" title="Remover Augment">✕</button>
+            ` : ""}
+          </div>
+          ${augObj ? `<div class="muted" style="font-size:11px;">${augStatSummary ? `${augStatSummary} — ` : ""}${augObj.d || ""}</div>` : ""}
+        </div>`;
+      extraHtml = `<div class="stars-bar"><span>Stars (${stars}★ = +${stars * 10}%):</span><div>${sBtns}</div></div>${sockHtml}${augHtml}`;
     }
 
     box.innerHTML = `
@@ -1666,6 +1840,25 @@
         saveState(); recalcAll();
       });
     });
+    const inspPickAug = document.getElementById("insp-pick-augment");
+    if (inspPickAug) inspPickAug.addEventListener("click", () => openPicker(key, lbl, "augment"));
+    const inspAugLvl = document.getElementById("insp-augment-lvl");
+    if (inspAugLvl) {
+      inspAugLvl.addEventListener("change", () => {
+        if (!state.augments) state.augments = {};
+        if (state.augments[key]) {
+          state.augments[key].level = Math.max(1, Math.min(7, Number(inspAugLvl.value) || 7));
+          saveState(); recalcAll(); renderItemInspector(key, lbl);
+        }
+      });
+    }
+    const inspClearAug = document.getElementById("insp-clear-augment");
+    if (inspClearAug) {
+      inspClearAug.addEventListener("click", () => {
+        if (state.augments) delete state.augments[key];
+        saveState(); recalcAll(); renderItemInspector(key, lbl);
+      });
+    }
   }
 
   // ==================== ITEM / AUGMENT PICKER MODAL ====================
@@ -1711,8 +1904,10 @@
       `).join("");
       pickerGrid.querySelectorAll(".pick-card").forEach(b => {
         b.addEventListener("click", () => {
-          state.augment = list[Number(b.dataset.pidx)];
-          saveState(); pickerModal.classList.remove("open"); renderItemsView();
+          state.augments ||= {};
+          const prevLv = state.augments[key]?.level || 7;
+          state.augments[key] = { augment: list[Number(b.dataset.pidx)], level: prevLv };
+          saveState(); pickerModal.classList.remove("open"); recalcAll(); renderItemsView();
         });
       });
       return;
@@ -2121,15 +2316,30 @@
   function combatBuffs(equipped, overrideSwap) {
     const cls = CLASS_TREES[state.classId];
     const buffs = [];
+    const EXTRA_BUFF_SKILL_IDS = new Set(["unholyForm", "holyForm", "demonForm"]);
     const buildBuff = (id, meta, level, source, isPotion = false) => {
-      if (!isPotion && !meta.tags?.includes("Buff") && !meta.tags?.includes("Aura") && meta.id !== "unholyForm") return;
+      if (!isPotion && meta.type !== "aura" && !meta.tags?.includes("Buff") && !meta.tags?.includes("Aura") && !EXTRA_BUFF_SKILL_IDS.has(meta.id)) return;
       const stats = (meta.effects || []).flatMap(effect => {
-        const sid = (isPotion ? POTION_BUFF_STATS : BUFF_STATS)[effect.desc.trim().toLowerCase()];
-        if (!sid || (effect.mark !== "%" && !(isPotion && sid.endsWith("_flat")))) return [];
+        const key = effect.desc.trim().toLowerCase();
+        const isPct = effect.mark === "%";
+        const sid = isPotion
+          ? POTION_BUFF_STATS[key]
+          : (isPct ? BUFF_STATS[key] : BUFF_FLAT_STATS[key]);
+        if (!sid) return [];
+        if (isPotion && !isPct && !sid.endsWith("_flat")) return [];
         const value = Number(effect.startingValue) + (level - (isPotion ? 0 : 1)) * Number(effect.perLevelValue ?? 0);
         return Number.isFinite(value) ? [{ sid, value }] : [];
       });
-      if (stats.length) buffs.push({ id, name: meta.display, source, stats });
+      if (stats.length || (!isPotion && id.startsWith("skill:"))) {
+        const isAura = meta.type === "aura" || meta.tags?.includes("Aura");
+        const isClassBuff = !isPotion && id.startsWith("skill:") && !isAura;
+        if (!isPotion && id.startsWith("skill:") && state.config?.activeBuffs?.[id] === undefined) {
+          state.config.activeBuffs ||= {};
+          const hasOtherClassBuff = isClassBuff && buffs.some(b => b.isClassBuff && state.config.activeBuffs[b.id]);
+          state.config.activeBuffs[id] = !hasOtherClassBuff;
+        }
+        buffs.push({ id, name: meta.display, source, stats, isClassBuff });
+      }
     };
     for (const node of cls?.nodes || []) {
       const meta = window.SkillScaling.metadata(node, cls.name);
@@ -2169,13 +2379,40 @@
       check.checked = !!state.config.activeBuffs?.[buff.id];
       check.addEventListener("change", () => {
         state.config.activeBuffs ||= {};
+        if (check.checked && buff.isClassBuff) {
+          for (const other of buffs) {
+            if (other.isClassBuff && other.id !== buff.id) state.config.activeBuffs[other.id] = false;
+          }
+        }
         state.config.activeBuffs[buff.id] = check.checked;
         saveState();
         recalcAll();
       });
-      label.append(check, document.createTextNode(` ${buff.name} · ${buff.source}`));
+      const kindHint = buff.isClassBuff ? " [Buff: 1 ativo]" : "";
+      label.append(check, document.createTextNode(` ${buff.name} · ${buff.source}${kindHint}`));
       box.append(label);
     }
+  }
+
+  function passiveSkillStats() {
+    const cls = CLASS_TREES[state.classId];
+    const passives = [];
+    for (const node of cls?.nodes || []) {
+      const level = Number(state.skills[node.i]) || 0;
+      if (level <= 0) continue;
+      const meta = window.SkillScaling.metadata(node, cls.name);
+      if (!meta || meta.type !== "passive") continue;
+      if (meta.tags?.includes("Buff") || meta.tags?.includes("Aura") || meta.id === "unholyForm") continue;
+      const stats = (meta.effects || []).flatMap(effect => {
+        const key = effect.desc.trim().toLowerCase();
+        const sid = (effect.mark === "%" ? PASSIVE_PCT_STATS : PASSIVE_FLAT_STATS)[key];
+        if (!sid) return [];
+        const value = Number(effect.startingValue) + (level - 1) * Number(effect.perLevelValue ?? 0);
+        return Number.isFinite(value) && value !== 0 ? [{ sid, value }] : [];
+      });
+      if (stats.length) passives.push({ id: meta.id, name: meta.display, level, stats });
+    }
+    return passives;
   }
 
   function runCalc(overrideSwap = null, previewIncarnation = null) {
@@ -2203,8 +2440,19 @@
     });
     const buffs = combatBuffs(buffItems, overrideSwap);
     if (!overrideSwap && previewIncarnation === null) renderCombatBuffs(buffs);
+    const itemAugments = [];
+    for (const [k, lbl] of SLOT_KEYS) {
+      const slotKey = `slot:${k}`;
+      if (!state.gear[slotKey] && overrideSwap?.overrideKey !== slotKey) continue;
+      const entry = state.augments?.[slotKey];
+      if (entry?.augment) itemAugments.push({ slotName: lbl, augment: entry.augment, level: entry.level || 7 });
+    }
     return window.PoBEngine.compute({
-      incarnation: getIncarnationBonuses(previewIncarnation ?? state.incarnation),
+      incarnation: getTreeBonuses(previewIncarnation ?? state.incarnation, state.ether),
+      augments: itemAugments,
+      augment: state.augment,
+      augmentLevel: state.augmentLevel || 7,
+      passives: passiveSkillStats(),
       stageId: state.level >= 90 ? "gear-5" : (state.level >= 40 ? "gear-3" : "gear-1"),
       equipped,
       relics,
@@ -2260,12 +2508,16 @@
       <div class="sf-row"><span class="sf-lbl c-dex">Dexterity:</span><span class="sf-val">${t.totalDex}</span></div>
       <div class="sf-row"><span class="sf-lbl c-int">Intelligence:</span><span class="sf-val">${t.totalInt}</span></div>
       <div class="sf-row"><span class="sf-lbl c-vit">Vitality:</span><span class="sf-val">${t.totalVit}</span></div>
+      <div class="sf-row"><span class="sf-lbl">Energy:</span><span class="sf-val">${t.totalEnergy}</span></div>
       <div class="sf-sep"></div>
       <div class="sf-row"><span class="sf-lbl">Effective Hit Pool:</span><span class="sf-val c-ok">${fmtCompact(t.estEhp)}</span></div>
       <div class="sf-row"><span class="sf-lbl c-life">Total Life:</span><span class="sf-val">${fmtCompact(t.hp)}</span></div>
       <div class="sf-row"><span class="sf-lbl c-mana">Total Mana:</span><span class="sf-val">${fmtCompact(t.mana)}</span></div>
       <div class="sf-row"><span class="sf-lbl">Armor (Mit):</span><span class="sf-val">${fmtCompact(t.totalArmor)} (${t.armorMitPct}%)</span></div>
       <div class="sf-row"><span class="sf-lbl">Phys. Dmg Red.:</span><span class="sf-val">${t.dr}%</span></div>
+      <div class="sf-row"><span class="sf-lbl">Block Chance:</span><span class="sf-val">${t.block}%</span></div>
+      <div class="sf-row"><span class="sf-lbl">Dodge Chance:</span><span class="sf-val">${t.dodge}%</span></div>
+      <div class="sf-row"><span class="sf-lbl">Faster Hit Rec.:</span><span class="sf-val">${t.fhr}%</span></div>
       <div class="sf-sep"></div>
       <div class="sf-row"><span class="sf-lbl c-arc">Arcane Res:</span><span class="sf-val ${resCls(t.effArcane)}">${t.effArcane}%</span></div>
       <div class="sf-row"><span class="sf-lbl c-fire">Fire Res:</span><span class="sf-val ${resCls(t.effFire)}">${t.effFire}%</span></div>
@@ -2275,7 +2527,11 @@
       <div class="sf-sep"></div>
       <div class="sf-row"><span class="sf-lbl">Life Steal:</span><span class="sf-val ${t.lifeSteal >= 20 ? "c-ok" : "c-bad"}">${t.lifeSteal}% / 20%</span></div>
       <div class="sf-row"><span class="sf-lbl">Mana Steal:</span><span class="sf-val ${t.manaSteal >= 2 ? "c-ok" : "c-bad"}">${t.manaSteal}% / 2%</span></div>
+      <div class="sf-row"><span class="sf-lbl">Life Replenish:</span><span class="sf-val">${t.lifeReplenishPct}% (${t.lifeRegen}/s)</span></div>
+      <div class="sf-row"><span class="sf-lbl">Mana Replenish:</span><span class="sf-val">${t.manaReplenishPct}% (${t.manaRegen}/s)</span></div>
+      <div class="sf-row"><span class="sf-lbl">Cooldown Rec.:</span><span class="sf-val">+${t.cdr}%</span></div>
       <div class="sf-row"><span class="sf-lbl">Move Speed:</span><span class="sf-val">+${t.moveSpeed}%</span></div>
+      <div class="sf-row"><span class="sf-lbl">Magic Find:</span><span class="sf-val">${t.mf}%</span></div>
     `;
 
     if (activeView === "view-calcs") renderCalcsView(t);
@@ -2307,7 +2563,9 @@
         ["Faster Cast Rate", `+${t.fcr}%`, t.fcr === 0, ["faster_cast_rate_percent", "total_faster_cast_rate_percent"]],
         ["Cooldown Recovery", `+${t.cdr}%`, t.cdr === 0, ["cooldown_recovery_percent"]],
         ["Life Steal / Kill", `${t.lifeSteal}% / ${r("life_after_kill_flat")}`, t.lifeSteal === 0, ["life_stolen_per_hit_percent", "life_after_kill_flat"]],
-        ["Mana Steal / Kill", `${t.manaSteal}% / ${r("mana_after_kill_flat")}`, t.manaSteal === 0, ["mana_stolen_per_hit_percent", "mana_after_kill_flat"]]
+        ["Mana Steal / Kill", `${t.manaSteal}% / ${r("mana_after_kill_flat")}`, t.manaSteal === 0, ["mana_stolen_per_hit_percent", "mana_after_kill_flat"]],
+        ["Life Replenish / Regen", `${t.lifeReplenishPct}% (${t.lifeRegen}/s)`, t.lifeReplenishPct === 0 && t.lifeRegen <= 6, ["life_replenish_percent", "life_per_second_flat"]],
+        ["Mana Replenish / Regen", `${t.manaReplenishPct}% (${t.manaRegen}/s)`, t.manaReplenishPct === 0 && t.manaRegen <= 6, ["mana_replenish_percent", "mana_per_second_flat"]]
       ]},
       { title: "Crits, Blows & Ailments", cls: "c-off", rows: [
         ["Critical Strike Chance", `${t.crit}%`, t.crit === 0, ["critical_strike_chance_percent", "crit_chance_percent"]],
@@ -3410,7 +3668,7 @@
 
   // Skills & Items buttons
   document.getElementById("skills-reset-btn").addEventListener("click", () => { state.skills = {}; state.subskills = {}; saveState(); populateMainSkillSelect(); recalcAll(); renderSkillsView(); });
-  document.getElementById("items-clear-all").addEventListener("click", () => { state.gear = {}; state.rolls = {}; state.stars = {}; state.sockets = {}; state.augment = null; saveState(); recalcAll(); renderItemsView(); });
+  document.getElementById("items-clear-all").addEventListener("click", () => { state.gear = {}; state.rolls = {}; state.stars = {}; state.sockets = {}; state.augments = {}; state.augment = null; saveState(); recalcAll(); renderItemsView(); });
   document.getElementById("btn-organize-charms").addEventListener("click", () => {
     const changed = organizeCharms();
     if (changed) {
@@ -3422,16 +3680,19 @@
       ? "Charms organized." : "No better layout found.";
   });
 
-  document.getElementById("btn-pick-augment").addEventListener("click", () => openPicker("augment", "Augment", "augment"));
-
   // Picker modal
   document.getElementById("picker-close").addEventListener("click", () => pickerModal.classList.remove("open"));
   pickerModal.addEventListener("click", e => { if (e.target === pickerModal) pickerModal.classList.remove("open"); });
   pickerSearch.addEventListener("input", debounce(renderPickerList, 120));
   document.getElementById("picker-clear-slot").addEventListener("click", () => {
     if (!pickerCtx) return;
-    if (pickerCtx.fslot === "augment") state.augment = null;
-    else { delete state.gear[pickerCtx.key]; delete state.rolls[pickerCtx.key]; delete state.stars[pickerCtx.key]; delete state.sockets[pickerCtx.key]; }
+    if (pickerCtx.fslot === "augment") {
+      if (state.augments) delete state.augments[pickerCtx.key];
+      state.augment = null;
+    } else {
+      delete state.gear[pickerCtx.key]; delete state.rolls[pickerCtx.key]; delete state.stars[pickerCtx.key]; delete state.sockets[pickerCtx.key];
+      if (state.augments) delete state.augments[pickerCtx.key];
+    }
     saveState(); pickerModal.classList.remove("open"); recalcAll(); renderItemsView();
   });
   pickerRarities.querySelectorAll(".pob-btn").forEach(b => b.addEventListener("click", () => {

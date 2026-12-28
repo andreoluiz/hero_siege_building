@@ -619,6 +619,9 @@ html, body {
 .star-btn.lit { color: #fbbf24; border-color: #b45309; background: rgba(251, 191, 36, 0.14); }
 .sock-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; margin-top: 6px; }
 .sock-sel { width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.insp-augment-box { margin-top: 8px; padding-top: 8px; border-top: 1px solid #2b2233; display: flex; flex-direction: column; gap: 4px; }
+.insp-augment-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.insp-augment-row .aug-lbl { font-size: 10.5px; color: #c084fc; font-weight: 800; }
 
 /* ==================== VIEW 4: CALCS (PRINT 4) ==================== */
 .calcs-toolbar {

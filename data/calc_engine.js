@@ -9,6 +9,14 @@ window.SOCKET_GEMS = {
   onyx:    { label: "Onyx (+4% Phys DR / +200 Def)", stats: { reduced_physical_dmg_taken_percent: 4, defense_base: 200 } },
   topaz:   { label: "Topaz (+25% Magic Find / +15% Crit Dmg)", stats: { magic_find_percent: 25, critical_strike_dmg_percent: 15 } }
 };
+if (typeof window !== "undefined" && window.SOCKET_ITEMS_DB) {
+  for (const r of (window.SOCKET_ITEMS_DB.runes || [])) {
+    window.SOCKET_GEMS[r.id] = { label: r.label, stats: r.stats || {}, kind: "rune", name: r.name };
+  }
+  for (const c of (window.SOCKET_ITEMS_DB.crystals || [])) {
+    window.SOCKET_GEMS[c.id] = { label: c.label, stats: c.stats || {}, kind: "crystal", name: c.name };
+  }
+}
 
 window.ENEMY_PRESETS = {
   normal: { label: "Normal Mob", physMit: 0.05, elemRes: 0 },
@@ -18,10 +26,51 @@ window.ENEMY_PRESETS = {
 };
 
 window.PoBEngine = (function () {
+  const AUGMENT_PCT_STATS = {
+    "all resistances": "all_resist_percent",
+    "arcane break": "enemy_arcane_resist_percent",
+    "poison break": "enemy_poison_resist_percent",
+    "armor break": "target_defense_ignored_percent",
+    "ignore target defense": "target_defense_ignored_percent",
+    "attack damage": "attack_dmg_percent",
+    "damage": "combat_damage_percent",
+    "attack rating": "attack_rating_percent",
+    "attack speed": "attack_speed_percent",
+    "faster cast rate": "faster_cast_rate_percent",
+    "skill haste": "cooldown_recovery_percent",
+    "critical strike chance": "critical_strike_chance_percent",
+    "critical strike damage": "critical_strike_dmg_percent",
+    "damage reduction": "reduced_physical_dmg_taken_percent",
+    "life": "life_percent",
+    "life steal": "life_stolen_per_hit_percent",
+    "magic find": "magic_find_percent",
+    "extra gold from kills": "extra_gold_from_kills_percent",
+    "magic skill damage": "magic_skill_dmg_percent",
+    "movement speed": "movement_speed_percent",
+    "arcane damage": "arcane_skill_dmg_percent",
+    "cold damage": "cold_skill_dmg_percent",
+    "fire damage": "fire_skill_dmg_percent",
+    "lightning damage": "lightning_skill_dmg_percent",
+    "poison damage": "poison_skill_dmg_percent"
+  };
+  const AUGMENT_FLAT_STATS = {
+    "attack damage": "additive_physical_dmg_flat",
+    "damage": "additive_physical_dmg_flat",
+    "attack rating": "attack_rating_flat",
+    "life": "life_flat",
+    "mana replenish": "mana_per_second_flat",
+    "arcane damage": "arcane_skill_dmg_flat",
+    "cold damage": "cold_skill_dmg_flat",
+    "fire damage": "fire_skill_dmg_flat",
+    "lightning damage": "lightning_skill_dmg_flat",
+    "poison damage": "poison_skill_dmg_flat"
+  };
+
   function compute({
     stageId, equipped, relics, diffPenalty, config, mainSkillInfo,
     overrideSwap, getRollFn, hasRangeFn, getStarsFn, getSocketsFn,
-    characterLevel = 100, attributes = {}, buffs = [],
+    characterLevel = 100, attributes = {}, buffs = [], passives = [],
+    augment = null, augmentLevel = 7, augments = [],
     incarnation = { stats: {}, resCap: 75, points: 0 }
   }) {
     const cfg = Object.assign({
@@ -64,9 +113,13 @@ window.PoBEngine = (function () {
     add("life_per_second_flat", 6, "Base", "Base Regen");
     add("mana_per_second_flat", 6, "Base", "Base Regen");
 
-    // Incarnation Tree
+    // Incarnation & Ether Trees
     if (inc.points > 0) {
-      const tName = `Incarnation Tree (${inc.points} pts)`;
+      const incPts = inc.incPoints ?? inc.points;
+      const etherPts = inc.etherPoints ?? 0;
+      const tName = etherPts > 0
+        ? (incPts > 0 ? `Incarnation (${incPts}) + Ether (${etherPts})` : `Ether Tree (${etherPts} pts)`)
+        : `Incarnation Tree (${incPts} pts)`;
       for (const [stat, value] of Object.entries(inc.stats)) add(stat, value, "Tree", tName);
     }
 
@@ -140,6 +193,31 @@ window.PoBEngine = (function () {
 
     for (const buff of buffs) {
       for (const { sid, value } of buff.stats) add(sid, value, "Buff", `${buff.name} · ${buff.source}`);
+    }
+
+    for (const passive of (passives || [])) {
+      const pName = `${passive.name} (Lv ${passive.level})`;
+      for (const { sid, value } of passive.stats) add(sid, value, "Passive", pName);
+    }
+
+    const augList = Array.isArray(augments) && augments.length
+      ? augments
+      : (augment && Array.isArray(augment.c) ? [{ augment, level: augmentLevel, slotName: "" }] : []);
+    for (const augEntry of augList) {
+      const aug = augEntry?.augment;
+      if (!aug || !Array.isArray(aug.c) || !Array.isArray(aug.l) || !aug.l.length) continue;
+      const lvlIdx = Math.max(0, Math.min(aug.l.length - 1, (Number(augEntry.level) || 7) - 1));
+      const vals = aug.l[lvlIdx] || [];
+      const augName = `${aug.n} (Lv ${lvlIdx + 1})${augEntry.slotName ? ` · ${augEntry.slotName}` : ""}`;
+      aug.c.forEach((label, idx) => {
+        const rawStr = String(vals[idx] ?? "").trim();
+        if (!rawStr || /s$/i.test(rawStr)) return;
+        const val = parseFloat(rawStr.replace(/,/g, ""));
+        if (!Number.isFinite(val) || val === 0) return;
+        const isPct = rawStr.includes("%");
+        const sid = (isPct ? AUGMENT_PCT_STATS : AUGMENT_FLAT_STATS)[label.trim().toLowerCase()];
+        if (sid) add(sid, val, "Augment", augName);
+      });
     }
 
     // 3. Pentagram Sub-Skills da Main Skill
@@ -289,6 +367,11 @@ window.PoBEngine = (function () {
     const ignoreDef = Math.round(g("target_defense_ignored_percent"));
     const lifeSteal = Math.round((g("life_stolen_per_hit_percent") + g("life_steal_percent")) * 10) / 10;
     const manaSteal = Math.round((g("mana_stolen_per_hit_percent") + g("mana_steal_percent")) * 10) / 10;
+    const lifeReplenishPct = Math.round(g("life_replenish_percent") * 10) / 10;
+    const manaReplenishPct = Math.round(g("mana_replenish_percent") * 10) / 10;
+    const lifeRegen = Math.round(g("life_per_second_flat") * Math.max(0, 1 + lifeReplenishPct / 100) * 10) / 10;
+    const manaRegen = Math.round(g("mana_per_second_flat") * Math.max(0, 1 + manaReplenishPct / 100) * 10) / 10;
+    const dodge = Math.round(g("dodge_chance_percent") * 10) / 10;
 
     // Resolver Main Skill (nível efetivo, multiplicador, sinergias, tipo de dano e velocidade)
     let skillName = "Basic Attack";
@@ -434,7 +517,7 @@ window.PoBEngine = (function () {
       aps: Number(rate.toFixed(2)),
       allSkills, physSkills, ed, attackDmgPct, ias, fcr, cdr,
       moveSpeed, crit, critDmg, deadlyChance, deadlyDmg, crushing, ignoreDef,
-      lifeSteal, manaSteal, dr, magicDr,
+      lifeSteal, manaSteal, lifeReplenishPct, manaReplenishPct, lifeRegen, manaRegen, dodge, dr, magicDr,
       fhr: Math.round(g("faster_hit_recovery_percent")),
       block: Math.round(g("block_chance_base") + g("block_chance_percent")),
       mf: Math.round(g("magic_find_percent") + g("magic_find_based_on_level_percent") * charLvl),
