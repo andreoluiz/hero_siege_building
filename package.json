@@ -1,6 +1,6 @@
 {
   "name": "hero-siege-building",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Hero Siege Building",
   "description": "Hero Siege Building — Planejador de Builds e Calculadora PoB para Hero Siege",
   "main": "main.js",
@@ -16,6 +16,7 @@
     },
     "files": [
       "main.js",
+      "preload.js",
       "index.html",
       "styles.css",
       "app.js",

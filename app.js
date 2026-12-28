@@ -1409,6 +1409,68 @@
     } catch { ioMsg.textContent = "❌ Código inválido."; }
   });
 
+  // ==================== CHECK UPDATE (GITHUB RELEASES) ====================
+  const btnCheckUpd = document.getElementById("btn-check-update");
+  const updMsg = document.getElementById("update-status-msg");
+  const verLbl = document.getElementById("app-version-lbl");
+
+  if (window.hsUpdater) {
+    window.hsUpdater.getVersion().then(v => { if (verLbl) verLbl.textContent = `v${v}`; });
+  }
+
+  if (btnCheckUpd) {
+    btnCheckUpd.addEventListener("click", async () => {
+      updMsg.className = "update-msg";
+      updMsg.textContent = "Verificando GitHub...";
+      btnCheckUpd.disabled = true;
+      try {
+        let res;
+        if (window.hsUpdater) {
+          res = await window.hsUpdater.checkUpdate();
+        } else {
+          // Fallback no navegador
+          const r = await fetch("https://api.github.com/repos/andreoluiz/hero_siege_building/releases/latest");
+          if (r.status === 404) {
+            res = { ok: true, current: "1.1.0", latest: "1.1.0", hasUpdate: false, noReleaseYet: true };
+          } else {
+            const rel = await r.json();
+            const latest = String(rel.tag_name || "1.1.0").replace(/^v/i, "");
+            const exe = (rel.assets || []).find(a => /\.exe$/i.test(a.name));
+            res = { ok: true, current: "1.1.0", latest, hasUpdate: latest !== "1.1.0", releaseUrl: rel.html_url, downloadUrl: exe?.browser_download_url, filename: exe?.name };
+          }
+        }
+
+        if (!res.ok) {
+          updMsg.textContent = `⚠️ Erro ao checar: ${res.error || "sem conexão"}`;
+        } else if (res.hasUpdate) {
+          updMsg.className = "update-msg ready";
+          updMsg.innerHTML = `✨ Nova versão v${res.latest} disponível!<button type="button" id="btn-do-install" class="btn-install-update">⬇️ Baixar e Atualizar</button>`;
+          document.getElementById("btn-do-install").addEventListener("click", async () => {
+            const b = document.getElementById("btn-do-install");
+            if (window.hsUpdater && res.downloadUrl) {
+              b.disabled = true;
+              b.textContent = "Baixando 0%...";
+              window.hsUpdater.onProgress(pct => { b.textContent = `Baixando ${pct}%...`; });
+              await window.hsUpdater.downloadAndInstall(res.downloadUrl, res.filename);
+            } else if (window.hsUpdater && res.releaseUrl) {
+              window.hsUpdater.openExternal(res.releaseUrl);
+            } else if (res.releaseUrl) {
+              window.open(res.releaseUrl, "_blank");
+            }
+          });
+        } else {
+          updMsg.textContent = res.noReleaseYet
+            ? `✓ v${res.current} (nenhuma Release publicada ainda)`
+            : `✓ Você já está na última versão (v${res.current})`;
+        }
+      } catch (err) {
+        updMsg.textContent = "⚠️ Não foi possível conectar ao GitHub.";
+      } finally {
+        btnCheckUpd.disabled = false;
+      }
+    });
+  }
+
   window.addEventListener("resize", () => { if (activeView === "view-tree") resizeTreeCanvas(); });
 
   // Init
