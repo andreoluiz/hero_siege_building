@@ -1,6 +1,7 @@
 // ==================== HERO SIEGE BUILDING (PoB Desktop App) ====================
 (function () {
   const SAVE_KEY = "hs_building_state_v1";
+  const LIBRARY_KEY = "hs_building_library_v1";
 
   const SLOT_KEYS = [
     ["weapon", "WEAPON"], ["offhand", "OFF-HAND"], ["helm", "HELM"],
@@ -47,8 +48,11 @@
   ];
   const CHARM_GRID = { x0: 79.6, y0: 0.7, cellW: 6.55, cellH: 8.9 };
 
-  // ==================== STATE ====================
-  let state = loadState();
+  // ==================== STATE & BUILD LIBRARY ====================
+  let buildsLibrary = loadLibrary();
+  let currentBuildId = null;
+  let selectedHomeId = null;
+  let state = defaultState();
   let activeView = "view-tree";
   let treeMode = "incarnation"; // "incarnation" | "ether"
   let calcsMode = "pob"; // "pob" | "sheet"
@@ -56,30 +60,29 @@
   let inspectedKey = "slot:weapon";
 
   function defaultState() {
-    const defInc = (typeof BUTCHER_INCARNATION_PRESETS !== "undefined" && BUTCHER_INCARNATION_PRESETS[0])
-      ? [...BUTCHER_INCARNATION_PRESETS[0].nodes] : [];
+    const firstClass = (typeof ALL_CLASSES !== "undefined" && ALL_CLASSES[0]) ? ALL_CLASSES[0].id : "class_0_viking";
     return {
-      name: "Butcher Blender S10",
-      classId: "class_21_butcher",
+      name: "Unnamed build",
+      classId: firstClass,
       level: 100,
       diffPenalty: -50,
       mainSkillKey: "",
       config: {
         enemyType: "boss",
-        unholyForm: true,
-        chainRipDr: true,
+        unholyForm: false,
+        chainRipDr: false,
         coffeeMug: false,
         lowLife: false,
-        enemyBleeding: true,
+        enemyBleeding: false,
         enemyStunned: false,
         enemyFrozen: false,
         enemyPoisoned: false,
         enemyBurning: false,
-        enemyArmorBreak: true
+        enemyArmorBreak: false
       },
       skills: {}, // { skillId: pts }
       subskills: {}, // { "skillId:subIdx": pts }
-      incarnation: defInc,
+      incarnation: [],
       ether: [],
       gear: {}, // { "slot:weapon": itemObj, "relic:0": ..., "charm:0": ... }
       rolls: {}, // { "slot:weapon": { statIdx: val } }
@@ -89,21 +92,55 @@
     };
   }
 
-  function loadState() {
+  function hydrateState(raw) {
+    const def = defaultState();
+    if (!raw || !raw.classId) return def;
+    const merged = Object.assign(def, raw);
+    merged.config = Object.assign({}, def.config, raw.config || {});
+    return merged;
+  }
+
+  function loadLibrary() {
     try {
-      const s = JSON.parse(localStorage.getItem(SAVE_KEY));
-      if (s && s.classId) {
-        const def = defaultState();
-        const merged = Object.assign(def, s);
-        merged.config = Object.assign({}, def.config, s.config || {});
-        return merged;
+      const raw = localStorage.getItem(LIBRARY_KEY);
+      if (raw) {
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr)) return arr;
       }
     } catch {}
-    return defaultState();
+    // Migrar build antiga de v1.0–v1.2 se o usuário já tinha editado algo
+    try {
+      const legacy = JSON.parse(localStorage.getItem(SAVE_KEY));
+      if (legacy && legacy.classId) {
+        const hasWork = Object.keys(legacy.gear || {}).length > 0 || Object.keys(legacy.skills || {}).length > 0;
+        if (hasWork) {
+          const migrated = [{
+            id: "b_" + Date.now(),
+            name: legacy.name || "Imported Build",
+            updatedAt: Date.now(),
+            data: hydrateState(legacy)
+          }];
+          localStorage.setItem(LIBRARY_KEY, JSON.stringify(migrated));
+          return migrated;
+        }
+      }
+    } catch {}
+    return [];
+  }
+
+  function persistLibrary() {
+    localStorage.setItem(LIBRARY_KEY, JSON.stringify(buildsLibrary));
   }
 
   function saveState() {
-    localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+    if (!currentBuildId) return;
+    const idx = buildsLibrary.findIndex(b => b.id === currentBuildId);
+    if (idx !== -1) {
+      buildsLibrary[idx].name = state.name || "Unnamed build";
+      buildsLibrary[idx].updatedAt = Date.now();
+      buildsLibrary[idx].data = JSON.parse(JSON.stringify(state));
+      persistLibrary();
+    }
   }
 
   // ==================== HELPERS ====================
@@ -153,50 +190,145 @@
     return String(n);
   }
 
-  function loadButcherEndgamePreset() {
-    state.classId = "class_21_butcher";
-    state.name = "Butcher Blender (SleepyCat)";
-    state.level = 100;
-    state.skills = { 4:1, 5:20, 6:1, 7:1, 8:1, 9:20, 10:11, 11:1, 12:1, 14:20, 15:1, 16:1, 18:1, 19:20 };
-    if (typeof BUTCHER_INCARNATION_PRESETS !== "undefined" && BUTCHER_INCARNATION_PRESETS[2]) {
-      state.incarnation = [...BUTCHER_INCARNATION_PRESETS[2].nodes];
+  function getClassName(classId) {
+    const c = (typeof ALL_CLASSES !== "undefined") ? ALL_CLASSES.find(x => x.id === classId) : null;
+    return c ? c.name : (classId || "Unknown");
+  }
+
+  // ==================== BUILD MANAGER (HOME SCREEN & SAVE AS) ====================
+  const homeScreen = document.getElementById("home-screen");
+  const editorScreen = document.getElementById("editor-screen");
+
+  function showHomeScreen() {
+    editorScreen.classList.remove("active");
+    homeScreen.classList.add("active");
+    renderHomeList();
+  }
+
+  function openBuildInEditor(buildObj) {
+    if (buildObj) {
+      currentBuildId = buildObj.id;
+      state = hydrateState(JSON.parse(JSON.stringify(buildObj.data)));
+      state.name = buildObj.name || state.name;
+    } else {
+      currentBuildId = null;
+      state = defaultState();
     }
-    const presets = {
-      "slot:weapon": "w_melee_rakhuls_legion_crusher",
-      "slot:offhand": "w_melee_wraith_forged_cleaver",
-      "slot:helm": "helmet_colossal_avenger",
-      "slot:body": "armors_executioneers_cocoon",
-      "slot:amulet": "amulets_gryphons_claw",
-      "slot:ring1": "rings_destroyers_end",
-      "slot:ring2": "rings_giants_band_of_strength",
-      "slot:belt": "belts_girdle_of_eternal_war",
-      "slot:gloves": "gloves_brawlers_fighting_mitts",
-      "slot:boots": "boots_steampowered_flamewalkers",
-      "charm:0": "charms_anubis_ankh_charm",
-      "charm:1": "charms_hardened_steel_defender",
-      "charm:2": "charms_tiny_planet",
-      "charm:3": "charms_fulgurite",
-      "charm:4": "charms_torsteins_anvil",
-      "charm:5": "charms_telescope"
-    };
-    state.gear = {};
-    for (const [key, tkey] of Object.entries(presets)) {
-      const found = FULL_CATALOG.find(c => c.k === tkey);
-      if (found) state.gear[key] = catalogToItem(found, false);
-    }
-    const relKeys = ["relic_twinBlade", "relic_razerBlade", "relic_charmedBlood", "relic_bonsaiTree", "relic_jefresSubscription"];
-    relKeys.forEach((rk, i) => {
-      const f = FULL_RELICS.find(r => r.k === rk);
-      if (f) state.gear[`relic:${i}`] = catalogToItem(f, true);
-    });
-    saveState();
+    homeScreen.classList.remove("active");
+    editorScreen.classList.add("active");
     syncTopUI();
+    refreshTreePresets();
     populateMainSkillSelect(true);
     recalcAll();
-    if (activeView === "view-tree") { centerTreeCamera(); }
-    if (activeView === "view-skills") renderSkillsView();
-    if (activeView === "view-items") renderItemsView();
-    if (activeView === "view-calcs") renderCalcsView();
+    switchView("view-tree");
+    setTimeout(() => { resizeTreeCanvas(); centerTreeCamera(); }, 30);
+  }
+
+  function renderHomeList() {
+    const listEl = document.getElementById("bm-list");
+    const q = (document.getElementById("bm-search")?.value || "").trim().toLowerCase();
+    const sortBy = document.getElementById("bm-sort")?.value || "name";
+
+    let items = buildsLibrary.filter(b => {
+      if (!q) return true;
+      const clsName = getClassName(b.data?.classId).toLowerCase();
+      const lvl = `level ${b.data?.level || 100}`;
+      return `${b.name || ""} ${clsName} ${lvl}`.toLowerCase().includes(q);
+    });
+
+    items.sort((a, b) => {
+      if (sortBy === "edited") return (b.updatedAt || 0) - (a.updatedAt || 0);
+      if (sortBy === "level") return (b.data?.level || 0) - (a.data?.level || 0);
+      if (sortBy === "class") return getClassName(a.data?.classId).localeCompare(getClassName(b.data?.classId));
+      return (a.name || "").localeCompare(b.name || "");
+    });
+
+    if (!items.some(b => b.id === selectedHomeId)) {
+      selectedHomeId = items.length ? items[0].id : null;
+    }
+
+    const hasSel = Boolean(selectedHomeId);
+    document.getElementById("bm-open").disabled = !hasSel;
+    document.getElementById("bm-copy").disabled = !hasSel;
+    document.getElementById("bm-rename").disabled = !hasSel;
+    document.getElementById("bm-delete").disabled = !hasSel;
+
+    if (!items.length) {
+      listEl.innerHTML = `<div class="bm-empty">Nenhuma build salva ainda.<br/>Clique em <strong>New</strong> lá em cima para criar sua primeira build!</div>`;
+      return;
+    }
+
+    listEl.innerHTML = items.map(b => {
+      const clsName = getClassName(b.data?.classId);
+      const lvl = b.data?.level || 100;
+      const sel = b.id === selectedHomeId ? "selected" : "";
+      return `
+        <div class="bm-row ${sel}" data-bid="${b.id}">
+          <span class="bm-row-name">${b.name || "Unnamed build"}</span>
+          <span class="bm-row-meta">Level ${lvl} ${clsName}</span>
+        </div>
+      `;
+    }).join("");
+
+    listEl.querySelectorAll(".bm-row").forEach(row => {
+      const bid = row.dataset.bid;
+      row.addEventListener("click", () => {
+        selectedHomeId = bid;
+        renderHomeList();
+      });
+      row.addEventListener("dblclick", () => {
+        const found = buildsLibrary.find(x => x.id === bid);
+        if (found) openBuildInEditor(found);
+      });
+    });
+  }
+
+  function openSaveModal() {
+    const modal = document.getElementById("save-modal");
+    const inp = document.getElementById("save-name-input");
+    const listEl = document.getElementById("save-existing-list");
+    inp.value = state.name || "Unnamed build";
+    listEl.innerHTML = buildsLibrary.map(b => `
+      <div class="bm-row" data-sname="${(b.name || "").replace(/"/g, "&quot;")}">
+        <span class="bm-row-name">${b.name}</span>
+        <span class="bm-row-meta">Level ${b.data?.level || 100} ${getClassName(b.data?.classId)}</span>
+      </div>
+    `).join("") || `<div class="bm-empty" style="padding:18px;">Nenhuma build salva ainda.</div>`;
+    listEl.querySelectorAll(".bm-row").forEach(r => {
+      r.addEventListener("click", () => { inp.value = r.dataset.sname; inp.focus(); });
+    });
+    modal.classList.add("open");
+    inp.focus();
+    inp.select();
+  }
+
+  function confirmSaveModal() {
+    const inp = document.getElementById("save-name-input");
+    const newName = (inp.value || "").trim() || "Unnamed build";
+    state.name = newName;
+    document.getElementById("build-name-input").value = newName;
+
+    const existing = buildsLibrary.find(b => b.name.toLowerCase() === newName.toLowerCase());
+    if (existing) {
+      existing.name = newName;
+      existing.updatedAt = Date.now();
+      existing.data = JSON.parse(JSON.stringify(state));
+      currentBuildId = existing.id;
+    } else {
+      const id = "b_" + Date.now() + "_" + Math.floor(Math.random() * 1000);
+      buildsLibrary.push({
+        id,
+        name: newName,
+        updatedAt: Date.now(),
+        data: JSON.parse(JSON.stringify(state))
+      });
+      currentBuildId = id;
+    }
+    persistLibrary();
+    document.getElementById("save-modal").classList.remove("open");
+    const btn = document.getElementById("btn-save-build");
+    btn.textContent = "Saved ✓";
+    setTimeout(() => btn.textContent = "Save", 1200);
   }
 
   // ==================== INCARNATION & ETHER TREES (CANVAS 60FPS) ====================
@@ -1355,20 +1487,28 @@
     state.subskills = {};
     state.mainSkillKey = "";
     saveState();
+    refreshTreePresets();
     populateMainSkillSelect(true);
     recalcAll();
     if (activeView === "view-skills") renderSkillsView();
   });
 
-  // Populate Incarnation presets
+  // Presets de Incarnation (só mostra se a classe atual tiver presets disponíveis)
   const presetSel = document.getElementById("tree-preset-select");
-  if (typeof BUTCHER_INCARNATION_PRESETS !== "undefined") {
-    BUTCHER_INCARNATION_PRESETS.forEach((p, i) => {
-      const opt = document.createElement("option");
-      opt.value = String(i);
-      opt.textContent = `SleepyCat Butcher: ${p.label} (${p.nodes.length} pts)`;
-      presetSel.appendChild(opt);
-    });
+  function refreshTreePresets() {
+    if (!presetSel) return;
+    presetSel.innerHTML = `<option value="">Presets (Incarnation)...</option>`;
+    if (state.classId === "class_21_butcher" && typeof BUTCHER_INCARNATION_PRESETS !== "undefined") {
+      presetSel.style.display = "";
+      BUTCHER_INCARNATION_PRESETS.forEach((p, i) => {
+        const opt = document.createElement("option");
+        opt.value = String(i);
+        opt.textContent = `Butcher Preset: ${p.label} (${p.nodes.length} pts)`;
+        presetSel.appendChild(opt);
+      });
+    } else {
+      presetSel.style.display = "none";
+    }
   }
   presetSel.addEventListener("change", () => {
     if (presetSel.value === "") return;
@@ -1405,8 +1545,78 @@
   });
 
   document.getElementById("build-name-input").addEventListener("input", e => { state.name = e.target.value; saveState(); });
-  document.getElementById("btn-save-build").addEventListener("click", () => { saveState(); document.getElementById("btn-save-build").textContent = "Saved ✓"; setTimeout(() => document.getElementById("btn-save-build").textContent = "Save", 1200); });
-  document.getElementById("btn-load-butcher").addEventListener("click", loadButcherEndgamePreset);
+  document.getElementById("btn-back-builds").addEventListener("click", () => { saveState(); showHomeScreen(); });
+  document.getElementById("btn-save-build").addEventListener("click", () => {
+    if (!currentBuildId) { openSaveModal(); return; }
+    saveState();
+    const b = document.getElementById("btn-save-build");
+    b.textContent = "Saved ✓";
+    setTimeout(() => b.textContent = "Save", 1200);
+  });
+  document.getElementById("btn-save-as").addEventListener("click", openSaveModal);
+
+  // Save As modal events
+  document.getElementById("save-confirm-btn").addEventListener("click", confirmSaveModal);
+  document.getElementById("save-cancel-btn").addEventListener("click", () => document.getElementById("save-modal").classList.remove("open"));
+  document.getElementById("save-modal").addEventListener("click", e => { if (e.target.id === "save-modal") e.target.classList.remove("open"); });
+  document.getElementById("save-name-input").addEventListener("keydown", e => { if (e.key === "Enter") confirmSaveModal(); });
+
+  // Home Build Manager events
+  document.getElementById("bm-new").addEventListener("click", () => openBuildInEditor(null));
+  document.getElementById("bm-open").addEventListener("click", () => {
+    const found = buildsLibrary.find(b => b.id === selectedHomeId);
+    if (found) openBuildInEditor(found);
+  });
+  document.getElementById("bm-copy").addEventListener("click", () => {
+    const found = buildsLibrary.find(b => b.id === selectedHomeId);
+    if (!found) return;
+    const copy = {
+      id: "b_" + Date.now() + "_" + Math.floor(Math.random() * 1000),
+      name: `${found.name} (Copy)`,
+      updatedAt: Date.now(),
+      data: JSON.parse(JSON.stringify(found.data))
+    };
+    copy.data.name = copy.name;
+    buildsLibrary.push(copy);
+    selectedHomeId = copy.id;
+    persistLibrary();
+    renderHomeList();
+  });
+  document.getElementById("bm-delete").addEventListener("click", () => {
+    if (!selectedHomeId) return;
+    buildsLibrary = buildsLibrary.filter(b => b.id !== selectedHomeId);
+    selectedHomeId = null;
+    persistLibrary();
+    renderHomeList();
+  });
+  const renameModal = document.getElementById("rename-modal");
+  const renameInput = document.getElementById("rename-input");
+  document.getElementById("bm-rename").addEventListener("click", () => {
+    const found = buildsLibrary.find(b => b.id === selectedHomeId);
+    if (!found) return;
+    renameInput.value = found.name || "";
+    renameModal.classList.add("open");
+    renameInput.focus();
+    renameInput.select();
+  });
+  const applyRename = () => {
+    const found = buildsLibrary.find(b => b.id === selectedHomeId);
+    const val = (renameInput.value || "").trim();
+    if (found && val) {
+      found.name = val;
+      if (found.data) found.data.name = val;
+      found.updatedAt = Date.now();
+      persistLibrary();
+      renderHomeList();
+    }
+    renameModal.classList.remove("open");
+  };
+  document.getElementById("rename-confirm-btn").addEventListener("click", applyRename);
+  document.getElementById("rename-cancel-btn").addEventListener("click", () => renameModal.classList.remove("open"));
+  renameModal.addEventListener("click", e => { if (e.target === renameModal) renameModal.classList.remove("open"); });
+  renameInput.addEventListener("keydown", e => { if (e.key === "Enter") applyRename(); });
+  document.getElementById("bm-search").addEventListener("input", renderHomeList);
+  document.getElementById("bm-sort").addEventListener("change", renderHomeList);
 
   document.getElementById("char-level").addEventListener("change", e => { state.level = Math.max(1, Math.min(100, Number(e.target.value) || 100)); e.target.value = state.level; saveState(); recalcAll(); });
   document.getElementById("lvl-plus").addEventListener("click", () => { state.level = Math.min(100, state.level + 1); syncTopUI(); saveState(); recalcAll(); });
@@ -1556,43 +1766,38 @@
   });
 
   // ==================== CHECK UPDATE (GITHUB RELEASES) ====================
-  const btnCheckUpd = document.getElementById("btn-check-update");
-  const updMsg = document.getElementById("update-status-msg");
-  const verLbl = document.getElementById("app-version-lbl");
-
-  if (window.hsUpdater) {
-    window.hsUpdater.getVersion().then(v => { if (verLbl) verLbl.textContent = `v${v}`; });
-  }
-
-  if (btnCheckUpd) {
-    btnCheckUpd.addEventListener("click", async () => {
-      updMsg.className = "update-msg";
-      updMsg.textContent = "Verificando GitHub...";
-      btnCheckUpd.disabled = true;
+  function bindCheckUpdate(btnEl, msgEl, verEl) {
+    if (window.hsUpdater && verEl) {
+      window.hsUpdater.getVersion().then(v => { verEl.textContent = `v${v}`; });
+    }
+    if (!btnEl) return;
+    btnEl.addEventListener("click", async () => {
+      msgEl.className = "update-msg";
+      msgEl.textContent = "Verificando GitHub...";
+      btnEl.disabled = true;
       try {
         let res;
         if (window.hsUpdater) {
           res = await window.hsUpdater.checkUpdate();
         } else {
-          // Fallback no navegador
           const r = await fetch("https://api.github.com/repos/andreoluiz/hero_siege_building/releases/latest");
           if (r.status === 404) {
-            res = { ok: true, current: "1.2.0", latest: "1.2.0", hasUpdate: false, noReleaseYet: true };
+            res = { ok: true, current: "1.3.0", latest: "1.3.0", hasUpdate: false, noReleaseYet: true };
           } else {
             const rel = await r.json();
-            const latest = String(rel.tag_name || "1.2.0").replace(/^v/i, "");
+            const latest = String(rel.tag_name || "1.3.0").replace(/^v/i, "");
             const exe = (rel.assets || []).find(a => /\.exe$/i.test(a.name));
-            res = { ok: true, current: "1.2.0", latest, hasUpdate: latest !== "1.2.0", releaseUrl: rel.html_url, downloadUrl: exe?.browser_download_url, filename: exe?.name };
+            res = { ok: true, current: "1.3.0", latest, hasUpdate: latest !== "1.3.0", releaseUrl: rel.html_url, downloadUrl: exe?.browser_download_url, filename: exe?.name };
           }
         }
 
         if (!res.ok) {
-          updMsg.textContent = `⚠️ Erro ao checar: ${res.error || "sem conexão"}`;
+          msgEl.textContent = `⚠️ Erro ao checar: ${res.error || "sem conexão"}`;
         } else if (res.hasUpdate) {
-          updMsg.className = "update-msg ready";
-          updMsg.innerHTML = `✨ Nova versão v${res.latest} disponível!<button type="button" id="btn-do-install" class="btn-install-update">⬇️ Baixar e Atualizar</button>`;
-          document.getElementById("btn-do-install").addEventListener("click", async () => {
-            const b = document.getElementById("btn-do-install");
+          msgEl.className = "update-msg ready";
+          msgEl.innerHTML = `✨ Nova versão v${res.latest} disponível!<button type="button" class="btn-install-update">⬇️ Baixar e Atualizar</button>`;
+          msgEl.querySelector(".btn-install-update").addEventListener("click", async e => {
+            const b = e.currentTarget;
             if (window.hsUpdater && res.downloadUrl) {
               b.disabled = true;
               b.textContent = "Baixando 0%...";
@@ -1605,23 +1810,31 @@
             }
           });
         } else {
-          updMsg.textContent = res.noReleaseYet
+          msgEl.textContent = res.noReleaseYet
             ? `✓ v${res.current} (nenhuma Release publicada ainda)`
             : `✓ Você já está na última versão (v${res.current})`;
         }
       } catch (err) {
-        updMsg.textContent = "⚠️ Não foi possível conectar ao GitHub.";
+        msgEl.textContent = "⚠️ Não foi possível conectar ao GitHub.";
       } finally {
-        btnCheckUpd.disabled = false;
+        btnEl.disabled = false;
       }
     });
   }
 
-  window.addEventListener("resize", () => { if (activeView === "view-tree") resizeTreeCanvas(); });
+  bindCheckUpdate(
+    document.getElementById("btn-check-update"),
+    document.getElementById("update-status-msg"),
+    document.getElementById("app-version-lbl")
+  );
+  bindCheckUpdate(
+    document.getElementById("home-check-update"),
+    document.getElementById("home-update-msg"),
+    document.getElementById("home-version-lbl")
+  );
 
-  // Init
-  syncTopUI();
-  populateMainSkillSelect();
-  recalcAll();
-  setTimeout(resizeTreeCanvas, 40);
+  window.addEventListener("resize", () => { if (editorScreen.classList.contains("active") && activeView === "view-tree") resizeTreeCanvas(); });
+
+  // Init: abre direto na tela inicial de Builds (estilo PoB!)
+  showHomeScreen();
 })();

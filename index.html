@@ -7,13 +7,48 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <!-- TELA INICIAL: BUILD MANAGER (ESTILO PoB PRINT 1) -->
+  <div id="home-screen" class="home-screen active">
+    <div class="home-center">
+      <div class="home-toolbar">
+        <button type="button" id="bm-new" class="pob-btn gold">New</button>
+        <button type="button" id="bm-open" class="pob-btn" disabled>Open</button>
+        <button type="button" id="bm-copy" class="pob-btn" disabled>Copy</button>
+        <button type="button" id="bm-rename" class="pob-btn" disabled>Rename</button>
+        <button type="button" id="bm-delete" class="pob-btn danger" disabled>Delete</button>
+        <select id="bm-sort" class="pob-select" style="margin-left:auto;">
+          <option value="name">Sort by Name</option>
+          <option value="edited">Sort by Last Edited</option>
+          <option value="level">Sort by Level</option>
+          <option value="class">Sort by Class</option>
+        </select>
+      </div>
+      <div class="home-search-row">
+        <input type="text" id="bm-search" class="pob-input" style="width:100%;" placeholder="Search: (ex: butcher, amazon, level 100...)" />
+      </div>
+      <div class="home-list-head">Builds ▸</div>
+      <div id="bm-list" class="home-list"></div>
+    </div>
+
+    <div class="home-bottom-left">
+      <div class="side-update-row">
+        <button type="button" id="home-check-update" class="pob-btn mini" style="flex:1;">🔄 Check Update</button>
+        <span id="home-version-lbl" class="muted" style="font-size:10.5px;">v1.3.0</span>
+      </div>
+      <div id="home-update-msg" class="update-msg"></div>
+    </div>
+  </div>
+
+  <!-- EDITOR DE BUILD (ESTILO PoB PRINT 2) -->
+  <div id="editor-screen" class="editor-screen">
   <!-- TOP BAR ESTILO PoB -->
   <header class="pob-topbar">
     <div class="top-left">
+      <button type="button" id="btn-back-builds" class="pob-btn">&lt;&lt; Back</button>
       <button type="button" id="btn-save-build" class="pob-btn">Save</button>
-      <span class="top-label">Build:</span>
-      <input type="text" id="build-name-input" class="pob-input name-input" value="Butcher Blender S10" />
-      <button type="button" id="btn-load-butcher" class="pob-btn gold" title="Carregar preset Butcher Blender Endgame do SleepyCat">⚡ Preset Butcher</button>
+      <button type="button" id="btn-save-as" class="pob-btn">Save As</button>
+      <span class="top-label">Current build:</span>
+      <input type="text" id="build-name-input" class="pob-input name-input" value="Unnamed build" />
     </div>
 
     <div class="top-center">
@@ -65,7 +100,7 @@
       <div class="side-update-box">
         <div class="side-update-row">
           <button type="button" id="btn-check-update" class="pob-btn mini" style="flex:1;">🔄 Check Update</button>
-          <span id="app-version-lbl" class="muted" style="font-size:10.5px;">v1.2.0</span>
+          <span id="app-version-lbl" class="muted" style="font-size:10.5px;">v1.3.0</span>
         </div>
         <div id="update-status-msg" class="update-msg"></div>
       </div>
@@ -303,6 +338,35 @@
         <button type="button" id="io-import" class="pob-btn">Import Code</button>
       </div>
       <div id="io-msg" class="muted" style="font-size:0.78rem;"></div>
+    </div>
+  </div>
+  </div><!-- /#editor-screen -->
+
+  <!-- MODAL: SAVE / SAVE AS (ESTILO PoB PRINT 2) -->
+  <div id="save-modal" class="modal-backdrop">
+    <div class="modal-box save-modal-box">
+      <div class="save-modal-title">Save</div>
+      <label class="save-lbl" for="save-name-input">Enter new build name:</label>
+      <input type="text" id="save-name-input" class="pob-input" placeholder="Unnamed build" />
+      <div class="home-list-head" style="margin-top:4px;">Builds ▸</div>
+      <div id="save-existing-list" class="save-existing-list"></div>
+      <div class="save-modal-actions">
+        <button type="button" id="save-confirm-btn" class="pob-btn gold">Save</button>
+        <button type="button" id="save-cancel-btn" class="pob-btn">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: RENAME BUILD -->
+  <div id="rename-modal" class="modal-backdrop">
+    <div class="modal-box save-modal-box" style="max-width:400px;">
+      <div class="save-modal-title">Rename Build</div>
+      <label class="save-lbl" for="rename-input">New name:</label>
+      <input type="text" id="rename-input" class="pob-input" />
+      <div class="save-modal-actions">
+        <button type="button" id="rename-confirm-btn" class="pob-btn gold">Rename</button>
+        <button type="button" id="rename-cancel-btn" class="pob-btn">Cancel</button>
+      </div>
     </div>
   </div>
 
