@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hero Siege Building — Path of Building for Hero Siege</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- TOP BAR ESTILO PoB -->
+  <header class="pob-topbar">
+    <div class="top-left">
+      <button type="button" id="btn-save-build" class="pob-btn">Save</button>
+      <span class="top-label">Build:</span>
+      <input type="text" id="build-name-input" class="pob-input name-input" value="Butcher Blender S10" />
+      <button type="button" id="btn-load-butcher" class="pob-btn gold" title="Carregar preset Butcher Blender Endgame do SleepyCat">⚡ Preset Butcher</button>
+    </div>
+
+    <div class="top-center">
+      <span class="pts-pill" id="top-skill-pts">Skills: 0 / 100</span>
+      <span class="pts-pill gold" id="top-inc-pts">Inc: 0</span>
+      <div class="lvl-box">
+        <span>Level:</span>
+        <input type="number" id="char-level" class="pob-input lvl-input" value="100" min="1" max="100" />
+        <button type="button" id="lvl-plus" class="pob-btn mini">+</button>
+        <button type="button" id="lvl-minus" class="pob-btn mini">−</button>
+      </div>
+      <select id="class-select" class="pob-select" title="Selecionar Classe"></select>
+      <select id="diff-select" class="pob-select" title="Dificuldade (Penalidade de Resistência)">
+        <option value="0">Normal (0% Res)</option>
+        <option value="-25">Nightmare (-25%)</option>
+        <option value="-50" selected>Hell (-50%)</option>
+        <option value="-75">Inferno (-75%)</option>
+      </select>
+    </div>
+  </header>
+
+  <!-- BODY: SIDEBAR FIXA (ESQUERDA) + WORKSPACE CENTRAL -->
+  <div class="pob-shell">
+    <aside class="pob-sidebar">
+      <div class="side-nav-group">
+        <div class="side-row-2">
+          <button type="button" id="btn-io-open" class="pob-btn">Import/Export</button>
+          <button type="button" class="pob-btn nav-tab" data-view="view-codex">Codex</button>
+        </div>
+        <div class="side-row-4">
+          <button type="button" class="pob-btn nav-tab active" data-view="view-tree">Tree</button>
+          <button type="button" class="pob-btn nav-tab" data-view="view-skills">Skills</button>
+          <button type="button" class="pob-btn nav-tab" data-view="view-items">Items</button>
+          <button type="button" class="pob-btn nav-tab" data-view="view-calcs">Calcs</button>
+        </div>
+        <div class="side-row-2">
+          <button type="button" id="btn-toggle-ether" class="pob-btn">🌌 Ether Tree</button>
+          <label class="side-buff-chk">
+            <input type="checkbox" id="buffs-toggle" checked />
+            <span>🔥 Buffs</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Feed de Status Ao Vivo (PoB) -->
+      <div class="side-stats-feed" id="sidebar-stats"></div>
+
+      <div class="side-footer">
+        <span>Hero Siege Building v1.0</span>
+        <span>Season 10 Data</span>
+      </div>
+    </aside>
+
+    <main class="pob-workspace">
+      <!-- VIEW 1: TREE (INCARNATION / ETHER FULLSCREEN — PRINT 1) -->
+      <section id="view-tree" class="ws-view active">
+        <div class="tree-viewport" id="tree-viewport">
+          <canvas id="pob-tree-canvas"></canvas>
+          <div id="tree-hover-tip" class="floating-tip"></div>
+        </div>
+        <div class="pob-bottombar">
+          <select id="tree-preset-select" class="pob-select">
+            <option value="">Presets (Incarnation)...</option>
+          </select>
+          <button type="button" id="tree-reset-btn" class="pob-btn danger">Reset Tree</button>
+          <span class="bar-sep">|</span>
+          <span class="top-label">Search:</span>
+          <input type="text" id="tree-search-input" class="pob-input search-wide" placeholder="Buscar nó (Enter para ir até ele)..." />
+          <button type="button" id="tree-zoom-in" class="pob-btn mini">+</button>
+          <button type="button" id="tree-zoom-out" class="pob-btn mini">−</button>
+          <button type="button" id="tree-center-btn" class="pob-btn">Center</button>
+          <span class="bar-mode-tag" id="tree-mode-label">Incarnation Tree</span>
+        </div>
+      </section>
+
+      <!-- VIEW 2: SKILLS (2 ÁRVORES DA CLASSE — PRINT 6) -->
+      <section id="view-skills" class="ws-view">
+        <div class="skills-container">
+          <div class="skills-top-info">
+            <div>
+              <h2 id="skills-class-title">Butcher — Skill Trees</h2>
+              <span class="muted">Clique esquerdo: +1 ponto • Clique direito: −1 ponto • Shift+Clique: +5 • Botão [+] abre Sub-Skills</span>
+            </div>
+            <div class="skills-pts-counter">
+              <strong id="skills-spent-lbl">0 SPENT</strong>
+              <span id="skills-left-lbl">100 POINTS LEFT</span>
+              <button type="button" id="skills-reset-btn" class="pob-btn danger">Reset Skills</button>
+            </div>
+          </div>
+
+          <div class="skills-board-wrap">
+            <div class="skills-headers" id="skills-spec-headers"></div>
+            <div class="skills-frame" id="skills-frame">
+              <svg id="skills-lines-svg" class="skills-lines"></svg>
+              <div id="skills-nodes-layer" class="skills-nodes-layer"></div>
+            </div>
+          </div>
+          <div id="skill-hover-tip" class="floating-tip"></div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: ITEMS (GEAR & CHARMS PAPERDOLL + LISTA DE SLOTS — PRINT 2) -->
+      <section id="view-items" class="ws-view">
+        <div class="items-workspace">
+          <div class="items-main-card">
+            <div class="items-head">
+              <h2>GEAR &amp; CHARMS</h2>
+              <span class="muted">Click a slot to equip, right-click to clear. Hover for rolled stats.</span>
+              <button type="button" id="items-clear-all" class="pob-btn danger" style="margin-left:auto;">Clear All</button>
+            </div>
+
+            <div class="items-body-split">
+              <!-- Esquerda: Paperdoll Real -->
+              <div class="paperdoll-col">
+                <div class="paperdoll-stage" id="pob-paperdoll"></div>
+                <div class="augment-bar">
+                  <span class="aug-lbl">AUGMENT</span>
+                  <button type="button" id="btn-pick-augment" class="pob-btn">Add an augment</button>
+                  <span id="active-augment-desc" class="muted"></span>
+                </div>
+              </div>
+
+              <!-- Direita: Lista vertical de Slots (exatamente como Print 2!) -->
+              <div class="slot-list-col" id="pob-slot-list"></div>
+            </div>
+          </div>
+
+          <!-- Painel Lateral de Edição de Rolls / Estrelas / Sockets -->
+          <div class="items-inspector-card">
+            <div class="items-head">
+              <h2>ITEM INSPECTOR</h2>
+              <span class="muted">Rolls • Stars • Sockets</span>
+            </div>
+            <div id="pob-item-inspector"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 4: CALCS (BREAKDOWN MULTI-COLUNAS ESTILO PoB — PRINT 4) -->
+      <section id="view-calcs" class="ws-view">
+        <div class="calcs-toolbar">
+          <span class="top-label">Visualização:</span>
+          <button type="button" class="pob-btn active" id="calcs-mode-pob">📊 PoB Breakdown</button>
+          <button type="button" class="pob-btn" id="calcs-mode-sheet">📋 Ficha In-Game (4 Abas)</button>
+          <label class="side-buff-chk" style="margin-left:auto;">
+            <input type="checkbox" id="calcs-only-nonzero" />
+            <span>Mostrar só &gt; 0</span>
+          </label>
+        </div>
+        <div id="calcs-content" class="calcs-grid"></div>
+      </section>
+
+      <!-- VIEW 5: CODEX (RUNEWORDS, KEYS, RELICS, AUGMENTS, BOSSES) -->
+      <section id="view-codex" class="ws-view">
+        <div class="codex-bar" id="codex-nav">
+          <button type="button" class="pob-btn active" data-cx="cx-rw">🔮 Runewords (100)</button>
+          <button type="button" class="pob-btn" data-cx="cx-keys">🗝️ Keys (62)</button>
+          <button type="button" class="pob-btn" data-cx="cx-relics">🩸 Relics (167)</button>
+          <button type="button" class="pob-btn" data-cx="cx-aug">✨ Augments (63)</button>
+          <button type="button" class="pob-btn" data-cx="cx-boss">👹 Bosses &amp; Drops</button>
+          <button type="button" class="pob-btn" data-cx="cx-filters">📋 Loot Filters (Butcher)</button>
+        </div>
+        <div class="codex-search-row">
+          <input type="text" id="codex-search" class="pob-input search-wide" placeholder="Buscar no Codex..." />
+        </div>
+        <div id="codex-body" class="codex-body"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL: SELETOR DE ITENS / AUGMENTS -->
+  <div id="picker-modal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 id="picker-title">Select Item</h3>
+        <button type="button" id="picker-close" class="pob-btn mini">✕</button>
+      </div>
+      <div class="modal-bar">
+        <input type="text" id="picker-search" class="pob-input" style="flex:1;" placeholder="Search item name..." />
+        <button type="button" id="picker-clear-slot" class="pob-btn danger">Clear Slot</button>
+      </div>
+      <div class="rarity-bar" id="picker-rarities">
+        <button type="button" class="pob-btn mini active" data-r="">All</button>
+        <button type="button" class="pob-btn mini" data-r="satanic">Satanic</button>
+        <button type="button" class="pob-btn mini" data-r="heroic">Heroic</button>
+        <button type="button" class="pob-btn mini" data-r="angelic">Angelic</button>
+        <button type="button" class="pob-btn mini" data-r="runeword">Runeword</button>
+        <button type="button" class="pob-btn mini" data-r="set">Set</button>
+      </div>
+      <div id="picker-grid" class="picker-grid"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: SUB-SKILL PENTAGRAM -->
+  <div id="subskill-modal" class="modal-backdrop">
+    <div class="modal-box" style="max-width: 560px;">
+      <div class="modal-head">
+        <h3 id="subskill-title">Sub-Skills</h3>
+        <button type="button" id="subskill-close" class="pob-btn mini">✕</button>
+      </div>
+      <p class="muted" style="font-size:0.78rem;">Clique esquerdo: +1 ponto • Clique direito: −1 ponto</p>
+      <div id="subskill-list" class="subskill-list"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: IMPORT / EXPORT BUILD -->
+  <div id="io-modal" class="modal-backdrop">
+    <div class="modal-box" style="max-width: 580px;">
+      <div class="modal-head">
+        <h3>Import / Export Build</h3>
+        <button type="button" id="io-close" class="pob-btn mini">✕</button>
+      </div>
+      <textarea id="io-text" class="io-textarea" rows="6" placeholder="Paste HSB code or MisterSleepyCat Planner code (WzMs...)"></textarea>
+      <div class="modal-bar">
+        <button type="button" id="io-export" class="pob-btn gold">Export &amp; Copy</button>
+        <button type="button" id="io-import" class="pob-btn">Import Code</button>
+      </div>
+      <div id="io-msg" class="muted" style="font-size:0.78rem;"></div>
+    </div>
+  </div>
+
+  <div id="global-tooltip" class="floating-tip"></div>
+
+  <!-- DATABASES -->
+  <script src="data/classes_db.js"></script>
+  <script src="data/trees_db.js"></script>
+  <script src="data/catalog_db.js"></script>
+  <script src="data/items_db.js"></script>
+  <script src="data/sprites_map.js"></script>
+  <script src="data/runewords_db.js"></script>
+  <script src="data/keys_db.js"></script>
+  <script src="data/codex_extra_db.js"></script>
+  <script src="data/filters.js"></script>
+  <script src="data/calc_engine.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
