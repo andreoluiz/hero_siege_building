@@ -1941,9 +1941,13 @@
         if (!state.rolls[key]) state.rolls[key] = {};
         state.rolls[key][idx] = v;
         saveState();
+        const effV = isEquip && window.PoBEngine?.applyStarScaling
+          ? window.PoBEngine.applyStarScaling(it.st[idx], v, stars, it.rarity)
+          : v;
+        const scaledTag = effV !== v ? ` <span style="color:var(--gold);font-size:10px;" title="Base ${v} (${stars}★ = +${stars * 10}%)">★</span>` : "";
         const li = sl.closest(".roll-row");
-        li.querySelector(".r-txt").textContent = `• ${formatStatLine(it.st[idx], v)}`;
-        li.querySelector(".r-val").textContent = v;
+        li.querySelector(".r-txt").innerHTML = `• ${formatStatLine(it.st[idx], effV)}${scaledTag}`;
+        li.querySelector(".r-val").textContent = effV;
         recalcAll();
       });
     });
@@ -2576,10 +2580,15 @@
         const idx = Number(sl.dataset.ridx);
         const val = Number(sl.value);
         ps.rolls[idx] = val;
+        const stObj = ps.itemObj.st?.[idx];
+        const effVal = stObj && ps.targetKey.startsWith("slot:") && window.PoBEngine?.applyStarScaling
+          ? window.PoBEngine.applyStarScaling(stObj, val, ps.stars, ps.itemObj.rarity)
+          : val;
+        const starMark = effVal !== val ? ` <span style="color:var(--gold);font-size:10px;">★</span>` : "";
         const txt = pane.querySelector(`.pv-r-txt[data-ridx="${idx}"]`);
         const vEl = pane.querySelector(`.pv-r-val[data-ridx="${idx}"]`);
-        if (txt && ps.itemObj.st?.[idx]) txt.textContent = `• ${formatStatLine(ps.itemObj.st[idx], val)}`;
-        if (vEl) vEl.textContent = String(val);
+        if (txt && stObj) txt.innerHTML = `• ${formatStatLine(stObj, effVal)}${starMark}`;
+        if (vEl) vEl.textContent = String(effVal);
         renderDiffTableOnly(computePreviewSim());
       });
     });
