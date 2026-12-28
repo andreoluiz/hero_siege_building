@@ -537,11 +537,45 @@
   }
   window.addEventListener("beforeunload", flushSaveState);
 
-  // ==================== HELPERS ====================
+  // ==================== HELPERS (100% OFFLINE LOCAL GAME ATLAS) ====================
+  const itemsAtlasImg = new Image();
+  let itemsAtlasReady = false;
+  const spriteDataUrlCache = new Map();
+  itemsAtlasImg.onload = () => {
+    itemsAtlasReady = true;
+    if (editorScreen.classList.contains("active")) {
+      if (activeView === "view-items") renderItemsView();
+      if (activeView === "view-codex") renderCodexView();
+    }
+  };
+  itemsAtlasImg.src = "assets/atlases/atlas_items.webp";
+
+  function sliceAtlasSprite(spriteName) {
+    if (!spriteName) return null;
+    if (spriteDataUrlCache.has(spriteName)) return spriteDataUrlCache.get(spriteName);
+    const rect = typeof window.ITEMS_ATLAS !== "undefined" ? window.ITEMS_ATLAS[spriteName] : null;
+    if (!rect || !itemsAtlasReady) return null;
+    const [sx, sy, sw, sh] = rect;
+    const c = document.createElement("canvas");
+    c.width = sw;
+    c.height = sh;
+    const ctx = c.getContext("2d");
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(itemsAtlasImg, sx, sy, sw, sh, 0, 0, sw, sh);
+    const url = c.toDataURL("image/png");
+    spriteDataUrlCache.set(spriteName, url);
+    return url;
+  }
+
   function getSpriteUrl(k, s) {
+    if (typeof s === "string" && s.startsWith("sprite:")) {
+      return sliceAtlasSprite(s.slice(7));
+    }
     if (k && typeof ITEM_SPRITES !== "undefined" && ITEM_SPRITES[k]) return ITEM_SPRITES[k];
-    const sprite = s || CHARM_SPRITES[k];
-    return sprite ? `https://mistersleepycat.info/assets/img/planner/s10/items/${encodeURIComponent(sprite)}.webp` : null;
+    const sprite = s || (typeof CHARM_SPRITES !== "undefined" ? CHARM_SPRITES[k] : null);
+    if (!sprite) return null;
+    if (sprite.startsWith("assets/") || sprite.startsWith("data:")) return sprite;
+    return sliceAtlasSprite(sprite);
   }
 
   function runeGridCols(runesCount, bases = []) {
@@ -3636,7 +3670,7 @@
                 <div class="cx-sub" style="margin-bottom:6px;">${c.desc || c.name}</div>
                 <div class="kd-craft-list">
                   ${(c.in || []).map(ing => {
-                    const sp = ing.s ? `https://mistersleepycat.info/assets/img/planner/s10/items/${encodeURIComponent(ing.s)}.webp` : null;
+                    const sp = ing.s ? getSpriteUrl(null, ing.s) : null;
                     return `<span class="kd-ing">${sp ? `<img src="${sp}" alt="" loading="lazy">` : ""}<strong>${ing.amount}x</strong> ${ing.name}</span>`;
                   }).join("")}
                 </div>
@@ -3748,19 +3782,19 @@
         return bossDbList.find(b => normBoss(b.name) === clean || normBoss(b.name).includes(clean) || clean.includes(normBoss(b.name)));
       };
       const SOURCE_IMG_MAP = {
-        "Common Chest, Golden Chest, Crystal Chest": "https://mistersleepycat.info/assets/img/db/s10/monsters/Mimic_spr.webp",
-        "Colossal Chest": "https://mistersleepycat.info/assets/img/db/s10/monsters/Mimic_spr.webp",
+        "Common Chest, Golden Chest, Crystal Chest": "sprite:Mimic_spr",
+        "Colossal Chest": "sprite:Mimic_spr",
         "Ruby Chests": "assets/keys/ruby_key.png",
-        "Chaos Pillar": "https://mistersleepycat.info/assets/img/db/s10/monsters/Soul_Pillar_spr.webp",
-        "Gamba Machine": "https://mistersleepycat.info/assets/img/db/s10/monsters/Goblin_Treasure_Down_spr.webp",
+        "Chaos Pillar": "sprite:Soul_Pillar_spr",
+        "Gamba Machine": "sprite:Goblin_Treasure_Down_spr",
         "Unstable Rift": "assets/keys/dimensional_shard.png",
         "Dungeons": "assets/keys/golden_key.png",
         "Boss Dungeons": "assets/keys/hellflame_key.png",
         "Dungeons, Boss Dungeons": "assets/keys/ancient_key.png",
         "Challenge Dungeon (Inferno Only)": "assets/keys/key_of_terror.png",
         "Eternal Battlefield": "assets/keys/battle_key.png",
-        "Dev Command": "https://mistersleepycat.info/assets/img/planner/s10/items/Boots_Developer_Boots_spr.webp",
-        "The Circle of Hatred": "https://mistersleepycat.info/assets/img/db/s10/monsters/Vengeful_Sentinel_Walk_Down_spr.webp"
+        "Dev Command": "sprite:Boots_Developer_Boots_spr",
+        "The Circle of Hatred": "sprite:Vengeful_Sentinel_Walk_Down_spr"
       };
       const resolveDropInfo = resolveCodexItemInfo;
       const bindDropHover = root => bindCodexDropHover(root, infoMap);
@@ -3771,7 +3805,8 @@
 
       body.innerHTML = list.map((b, idx) => {
         const meta = findBossMeta(b.boss);
-        const portraitImg = meta?.img || SOURCE_IMG_MAP[b.boss] || null;
+        const rawPortrait = meta?.img || SOURCE_IMG_MAP[b.boss] || null;
+        const portraitImg = rawPortrait ? (rawPortrait.startsWith("sprite:") ? getSpriteUrl(null, rawPortrait) : rawPortrait) : null;
         const bKey = `boss_${idx}`;
         bossEntryMap.set(bKey, { entry: b, meta, portraitImg });
         const ssTier = meta?.tiers?.find(t => t.tier === "SS");
@@ -3938,26 +3973,58 @@
         card.addEventListener("click", () => openBossDetail(card.dataset.bossIdx));
       });
     } else if (activeCodexTab === "cx-filters") {
-      const fls = [
-        { id: "ff5j95ui", name: "Early Filter (Normal → Nightmare)", desc: "Armas comuns c/ Enhanced Damage + Charms" },
-        { id: "wegkvkec", name: "Mid Filter (Late NM → Early Hell)", desc: "Satanics A–S + bases Boneweave DR" },
-        { id: "ofj3evme", name: "Endgame Filter (Mid/Late Hell → Inferno)", desc: "Apenas Satanics S-Tier e afixos S-Tier" }
-      ];
-      body.innerHTML = fls.map(f => `
-        <div class="cx-card">
-          <div class="cx-title">${f.name}</div>
-          <div class="cx-sub">${f.desc}</div>
-          <button type="button" class="pob-btn gold cx-copy-f" data-fid="${f.id}">📋 Copiar Filtro</button>
+      const USER_FILTERS_KEY = "hs_building_user_filters_v1";
+      let userFilters = [];
+      try { userFilters = JSON.parse(localStorage.getItem(USER_FILTERS_KEY) || "[]"); } catch { userFilters = []; }
+      if (!Array.isArray(userFilters)) userFilters = [];
+
+      const filtered = userFilters.filter(f => !q || `${f.name} ${f.desc}`.toLowerCase().includes(q));
+      body.innerHTML = `
+        <div class="cx-card" style="grid-column:1 / -1;">
+          <div class="cx-title">📋 Meus Loot Filters (Local)</div>
+          <div class="cx-sub">Salve seus próprios códigos de Loot Filter do Hero Siege para copiar rapidamente no jogo.</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+            <input type="text" id="uf-name" class="pob-input" placeholder="Nome do filtro (ex: Endgame Physical)" style="flex:1;min-width:160px;" />
+            <input type="text" id="uf-desc" class="pob-input" placeholder="Descrição curta (opcional)" style="flex:1;min-width:160px;" />
+          </div>
+          <textarea id="uf-code" class="io-textarea" rows="2" placeholder="Cole aqui a string do Loot Filter do jogo..." style="margin-top:6px;"></textarea>
+          <button type="button" id="uf-save" class="pob-btn gold" style="margin-top:6px;align-self:flex-start;">+ Salvar Filtro</button>
         </div>
-      `).join("");
+        ${filtered.map(f => `
+          <div class="cx-card">
+            <div class="cx-title">${f.name}</div>
+            <div class="cx-sub">${f.desc || ""}</div>
+            <div style="display:flex;gap:6px;margin-top:6px;">
+              <button type="button" class="pob-btn gold cx-copy-f" data-fid="${f.id}">📋 Copiar</button>
+              <button type="button" class="pob-btn danger cx-del-f" data-fid="${f.id}">Excluir</button>
+            </div>
+          </div>
+        `).join("")}
+      `;
+      document.getElementById("uf-save")?.addEventListener("click", () => {
+        const name = (document.getElementById("uf-name").value || "").trim();
+        const desc = (document.getElementById("uf-desc").value || "").trim();
+        const code = (document.getElementById("uf-code").value || "").trim();
+        if (!name || !code) return;
+        userFilters.push({ id: "uf_" + Date.now(), name, desc, code });
+        localStorage.setItem(USER_FILTERS_KEY, JSON.stringify(userFilters));
+        renderCodexView();
+      });
       body.querySelectorAll(".cx-copy-f").forEach(b => {
         b.addEventListener("click", async () => {
-          const txt = SLEEPYCAT_FILTERS[b.dataset.fid];
-          if (txt) {
-            await copySafe(txt);
+          const f = userFilters.find(x => x.id === b.dataset.fid);
+          if (f?.code) {
+            await copySafe(f.code);
             b.textContent = "✓ Copiado!";
-            setTimeout(() => b.textContent = "📋 Copiar Filtro", 1600);
+            setTimeout(() => b.textContent = "📋 Copiar", 1400);
           }
+        });
+      });
+      body.querySelectorAll(".cx-del-f").forEach(b => {
+        b.addEventListener("click", () => {
+          userFilters = userFilters.filter(x => x.id !== b.dataset.fid);
+          localStorage.setItem(USER_FILTERS_KEY, JSON.stringify(userFilters));
+          renderCodexView();
         });
       });
     }
@@ -4154,34 +4221,12 @@
     if (activeView === "view-skills") renderSkillsView();
   });
 
-  // Presets de Incarnation (só mostra se a classe atual tiver presets disponíveis)
+  // Presets de Incarnation (oculto por padrão — cada usuário gerencia suas próprias builds)
   const presetSel = document.getElementById("tree-preset-select");
   function refreshTreePresets() {
     if (!presetSel) return;
-    presetSel.innerHTML = `<option value="">Presets (Incarnation)...</option>`;
-    if (state.classId === "class_21_butcher" && typeof BUTCHER_INCARNATION_PRESETS !== "undefined") {
-      presetSel.style.display = "";
-      BUTCHER_INCARNATION_PRESETS.forEach((p, i) => {
-        const opt = document.createElement("option");
-        opt.value = String(i);
-        opt.textContent = `Butcher Preset: ${p.label} (${p.nodes.length} pts)`;
-        presetSel.appendChild(opt);
-      });
-    } else {
-      presetSel.style.display = "none";
-    }
+    presetSel.style.display = "none";
   }
-  presetSel.addEventListener("change", () => {
-    if (presetSel.value === "") return;
-    const p = BUTCHER_INCARNATION_PRESETS[Number(presetSel.value)];
-    if (p) {
-      treeMode = "incarnation";
-      document.getElementById("tree-mode-label").textContent = "Incarnation Tree";
-      state.incarnation = [...p.nodes];
-      saveState(); recalcAll(); centerTreeCamera(p.nodes);
-    }
-    presetSel.value = "";
-  });
 
   // View Switching
   function switchView(viewId) {

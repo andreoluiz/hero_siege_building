@@ -3,8 +3,7 @@
 // Rare jewellery supports two to three ordinary affixes.
 // https://hero-siege-helper.vercel.app/rarity
 // Golden Ring and Vampirefang Girdle inherent rolls use the Season 10 base entries.
-// https://mistersleepycat.info/items/rings_normal_golden_ring
-// https://mistersleepycat.info/items/belts_normal_vampirefang_girdle
+// Base implicit definitions for rings, amulets, and belts.
 const RARE_JEWELLERY_BASES = {
   amulet: {
     key: "amulets_normal_elven_necklace",

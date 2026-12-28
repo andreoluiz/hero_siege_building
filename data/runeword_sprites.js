@@ -1,4 +1,4 @@
-// Rune icons in recipe order from the Season 10 catalog. Source: https://mistersleepycat.info/items
+// Rune icons in recipe order from Hero Siege Season 10 data.
 const RUNEWORD_SPRITES = {
   "runeword_angul_auxana": [{"sprite":"Rune_Dol_spr","name":"Del"},{"sprite":"Rune_Lum_spr","name":"Lum"},{"sprite":"Rune_Hel_spr","name":"Hel"}],
   "runeword_arcane_bastion": [{"sprite":"Rune_Lum_spr","name":"Lum"},{"sprite":"Rune_Gul_spr","name":"Gul"},{"sprite":"Rune_Ort_spr","name":"Ert"},{"sprite":"Rune_Sol_spr","name":"Sal"}],

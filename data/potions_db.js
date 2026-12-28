@@ -1,4 +1,4 @@
-// Unique potions from the Season 10 item catalog. Source: https://mistersleepycat.info/items
+// Unique potions from Hero Siege Season 10 item data.
 const FULL_POTIONS = [
   {"k":"consumable_amun_ras_demise","n":"Amun Ra's Demise","slot":"potion","r":"heroic","tier":"SS","lvl":1,"s":"Potions_Amun_Ras_Demise_spr","st":[{"sid":"grant_spell","spell":"Amun Ra´s Demise","label":"Amun Ra´s Demise Level","min1":1,"max1":3},{"sid":null,"label":"Potion Effect Duration Seconds","min1":15,"max1":null},{"sid":null,"label":"Flask Cooldown seconds","min1":30,"max1":null}]},
   {"k":"consumable_blood_of_spartan","n":"Blood of Spartan","slot":"potion","r":"satanic","tier":"S","lvl":1,"s":"Potions_Blood_of_Spartan_spr","st":[{"sid":"grant_spell","spell":"Spartan Defense","label":"Spartan Defense Level","min1":1,"max1":5},{"sid":null,"label":"Potion Effect Duration Seconds","min1":15,"max1":null},{"sid":null,"label":"Flask Cooldown seconds","min1":35,"max1":null}]},

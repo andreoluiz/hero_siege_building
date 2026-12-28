@@ -1,4 +1,4 @@
-// Additional Season 10 charms. Source: https://mistersleepycat.info/items
+// Additional Hero Siege Season 10 charms.
 // Legacy charm entries stay in items_db.js so saved stat roll indices still match.
 const CHARM_CATALOG_EXTRA = [
   {"k":"charms_abominations_brain","n":"Abomination's Brain","slot":"charm","r":"set","tier":"SS","lvl":84,"width":1,"height":1,"st":[{"sid":null,"label":"Summon Attack Speed","min1":10,"max1":20},{"sid":null,"label":"Summon Movement Speed","min1":10,"max1":25}]},
