@@ -155,10 +155,10 @@
       <!-- VIEW 4: CALCS (BREAKDOWN MULTI-COLUNAS ESTILO PoB — PRINT 4) -->
       <section id="view-calcs" class="ws-view">
         <div class="calcs-toolbar">
-          <span class="top-label">Visualização:</span>
-          <button type="button" class="pob-btn active" id="calcs-mode-pob">📊 PoB Breakdown</button>
-          <button type="button" class="pob-btn" id="calcs-mode-sheet">📋 Ficha In-Game (4 Abas)</button>
-          <label class="side-buff-chk" style="margin-left:auto;">
+          <span class="top-label">Search Calcs:</span>
+          <input type="text" id="calcs-search" class="pob-input search-wide" placeholder="Destacar cálculo (ex: Enhanced Damage, Strength, Fire, Life Steal)..." />
+          <span class="muted" style="font-size:11.5px;">Passe o mouse em qualquer linha para ver de onde vem cada ponto</span>
+          <label class="side-buff-chk" style="margin-left:auto;padding:3px 8px;">
             <input type="checkbox" id="calcs-only-nonzero" />
             <span>Mostrar só &gt; 0</span>
           </label>
@@ -207,15 +207,27 @@
     </div>
   </div>
 
-  <!-- MODAL: SUB-SKILL PENTAGRAM -->
+  <!-- MODAL: SUB-SKILL PENTAGRAMA VISUAL REAL (PRINT 2) -->
   <div id="subskill-modal" class="modal-backdrop">
-    <div class="modal-box" style="max-width: 560px;">
-      <div class="modal-head">
-        <h3 id="subskill-title">Sub-Skills</h3>
+    <div class="modal-box pentagram-modal-box">
+      <div class="pentagram-modal-head">
+        <div>
+          <h2 id="subskill-title">SUB-SKILL TREE</h2>
+          <p class="muted" style="font-size:11.5px;">Specialize, boost and change how this skill works</p>
+        </div>
         <button type="button" id="subskill-close" class="pob-btn mini">✕</button>
       </div>
-      <p class="muted" style="font-size:0.78rem;">Clique esquerdo: +1 ponto • Clique direito: −1 ponto</p>
-      <div id="subskill-list" class="subskill-list"></div>
+      <div class="pentagram-board" id="pentagram-board">
+        <svg id="pentagram-svg" class="pentagram-svg"></svg>
+        <div id="pentagram-nodes" class="pentagram-nodes"></div>
+      </div>
+      <div class="pentagram-footer">
+        <span id="pentagram-spent" class="muted">0 / 20 points in sub-tree</span>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span id="pentagram-left" style="color:#fbbf24;font-weight:700;">20 LEFT</span>
+          <button type="button" id="pentagram-reset" class="pob-btn danger">Reset</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -239,6 +251,7 @@
 
   <!-- DATABASES -->
   <script src="data/classes_db.js"></script>
+  <script src="data/skills_meta_db.js"></script>
   <script src="data/trees_db.js"></script>
   <script src="data/catalog_db.js"></script>
   <script src="data/items_db.js"></script>

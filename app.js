@@ -503,49 +503,175 @@
         renderSkillsView();
       });
       btn.addEventListener("mouseenter", e => {
-        skillTip.innerHTML = `<strong style="color:#fbbf24">${sk.n}</strong> <span class="muted">(${state.skills[id] || 0}/${sk.max || 20})</span><div style="margin-top:4px;color:#cbd5e1">${sk.d || "Skill ativa/passiva da classe."}</div>`;
+        skillTip.classList.add("hs-skill-tip");
+        skillTip.innerHTML = buildRichSkillTooltip(sk, state.skills[id] || 0);
         skillTip.classList.add("visible");
         posTip(skillTip, e);
       });
       btn.addEventListener("mousemove", e => posTip(skillTip, e));
-      btn.addEventListener("mouseleave", () => skillTip.classList.remove("visible"));
+      btn.addEventListener("mouseleave", () => {
+        skillTip.classList.remove("visible");
+        skillTip.classList.remove("hs-skill-tip");
+      });
     });
   }
 
-  function openSubSkillsModal(sk) {
-    const modal = document.getElementById("subskill-modal");
-    document.getElementById("subskill-title").textContent = `${sk.n} — Sub-Skills`;
-    const list = document.getElementById("subskill-list");
-    const renderSubs = () => {
-      list.innerHTML = (sk.subs || []).map((sub, idx) => {
-        const key = `${sk.i}:${idx}`;
-        const pts = state.subskills[key] || 0;
-        const max = sub.max || 5;
-        return `
-          <div class="sub-row ${pts > 0 ? "lit" : ""}" data-sub-key="${key}" data-sub-max="${max}">
-            <div>
-              <strong style="color:${pts > 0 ? "#fde68a" : "#fff"}">${sub.n || "Sub-Skill"}</strong>
-              <div class="muted" style="font-size:11px;">${sub.d || ""}</div>
-            </div>
-            <code>${pts}/${max}</code>
-          </div>
-        `;
+  function skillSpriteBg(spriteKey, boxPx) {
+    const ar = spriteKey && SKILLS_ATLAS[spriteKey] ? SKILLS_ATLAS[spriteKey] : null;
+    if (!ar) return "";
+    const meta = SKILLS_ATLAS._meta || [1536, 1536];
+    const scale = boxPx / ar[2];
+    return `background-image:url('assets/atlases/atlas_skills.webp');background-position:-${ar[0]*scale}px -${ar[1]*scale}px;background-size:${meta[0]*scale}px ${meta[1]*scale}px;`;
+  }
+
+  function buildRichSkillTooltip(sk, curLvl) {
+    const meta = (typeof SKILLS_META_BY_ID !== "undefined" && sk.key) ? SKILLS_META_BY_ID[sk.key] : null;
+    const lvl = Math.max(1, curLvl);
+    const dmgTypes = meta?.damageType?.length ? `[${meta.damageType.join(", ")}]` : "";
+    const typeLbl = meta?.type ? `[${meta.type.charAt(0).toUpperCase() + meta.type.slice(1)}]` : (sk.t ? `[${sk.t}]` : "");
+
+    const rightBits = [];
+    if (meta && meta.baseManaCost != null) {
+      const mana = Math.round(meta.baseManaCost + (meta.manaCostPerLevel || 0) * lvl);
+      rightBits.push(`💧 ${mana}`);
+    }
+    if (meta && meta.cooldown != null) rightBits.push(`⏱️ ${meta.cooldown}s`);
+    if (meta && meta.movementModifier != null) rightBits.push(`🏃 ${Math.round(meta.movementModifier * 100)}%`);
+    if (meta && meta.range != null) rightBits.push(`📏 ${meta.range}`);
+
+    const tagsHtml = meta?.tags?.length ? `<div class="hst-tags">${meta.tags.join(", ")}</div>` : "";
+    const scalerHtml = meta?.speedScaler ? `<div class="hst-scaler">⚔️ ${meta.speedScaler === "aps" ? "Attack Speed" : "Faster Cast Rate"}</div>` : "";
+
+    let effHtml = "";
+    if (meta?.effects?.length) {
+      effHtml = `<div class="hst-effects">` + meta.effects.map(ef => {
+        const curV = Math.round((ef.startingValue + (ef.perLevelValue || 0) * lvl) * 10) / 10;
+        const nxtV = Math.round((ef.startingValue + (ef.perLevelValue || 0) * (lvl + 1)) * 10) / 10;
+        const mk = ef.mark || "";
+        return `<div class="hst-eff-row"><span class="hst-eff-lbl">${ef.desc}</span><span class="hst-eff-val">${curV}${mk} <span style="color:#888">⋙</span> ${nxtV}${mk}</span></div>`;
+      }).join("") + `</div>`;
+    }
+
+    let synHtml = "";
+    if (meta?.synergy?.length) {
+      synHtml = `<div class="hst-syn-title">${sk.n} Receives Bonuses From:</div>` + meta.synergy.map(sy => {
+        const ref = SKILLS_META_BY_ID[sy.skill];
+        const refName = ref?.display || sy.skill.replace(/([A-Z])/g, " $1").replace(/^./, c => c.toUpperCase());
+        const v = Array.isArray(sy.value) ? sy.value[0] : sy.value;
+        return `<div class="hst-syn-row"><span>${refName}:</span><span>+${v}% per ${sy.per || "level"}</span></div>`;
       }).join("");
-      list.querySelectorAll(".sub-row").forEach(row => {
-        const key = row.dataset.subKey, max = Number(row.dataset.subMax);
-        row.addEventListener("click", () => {
-          state.subskills[key] = Math.min(max, (state.subskills[key] || 0) + 1);
-          saveState(); renderSubs();
-        });
-        row.addEventListener("contextmenu", e => {
-          e.preventDefault();
-          state.subskills[key] = Math.max(0, (state.subskills[key] || 0) - 1);
-          saveState(); renderSubs();
-        });
-      });
-    };
-    renderSubs();
+    }
+
+    return `
+      <div class="hst-top">
+        <div class="hst-left">
+          <div class="hst-icon" style="${skillSpriteBg(sk.s, 46)}"></div>
+          <div>
+            <div class="hst-name">${sk.n} <span class="muted" style="font-size:11px;">(${curLvl}/${sk.max || 20})</span></div>
+            ${dmgTypes ? `<div class="hst-el">${dmgTypes}</div>` : ""}
+            ${typeLbl ? `<div class="hst-type">${typeLbl}</div>` : ""}
+          </div>
+        </div>
+        <div class="hst-right">${rightBits.join("<br/>")}</div>
+      </div>
+      <div class="hst-desc">${sk.d || ""}</div>
+      ${tagsHtml}
+      ${scalerHtml}
+      ${effHtml}
+      ${synHtml}
+    `;
+  }
+
+  let activePentagramSkill = null;
+
+  function openSubSkillsModal(sk) {
+    activePentagramSkill = sk;
+    const modal = document.getElementById("subskill-modal");
+    document.getElementById("subskill-title").textContent = sk.n.toUpperCase();
+    renderPentagramModal();
     modal.classList.add("open");
+  }
+
+  function renderPentagramModal() {
+    const sk = activePentagramSkill;
+    if (!sk) return;
+    const subs = sk.subs || [];
+    const edges = sk.se || [];
+    const bySi = Object.fromEntries(subs.map(s => [s.si, s]));
+
+    // Posição em % no board (o nó -1 é a skill principal embaixo no centro)
+    const getPos = si => {
+      if (si === -1) return { x: 50, y: 86 };
+      const n = bySi[si];
+      if (!n) return { x: 50, y: 50 };
+      return { x: n.x * 100, y: n.y * 84 + 4 };
+    };
+
+    const spent = subs.reduce((acc, s) => acc + (state.subskills[`${sk.i}:${s.si}`] || 0), 0);
+    document.getElementById("pentagram-spent").textContent = `${spent} / 20 points in sub-tree`;
+    document.getElementById("pentagram-left").textContent = `${Math.max(0, 20 - spent)} LEFT`;
+
+    const svg = document.getElementById("pentagram-svg");
+    svg.innerHTML = edges.map(([a, b]) => {
+      const pa = getPos(a), pb = getPos(b);
+      const ptsA = a === -1 ? 1 : (state.subskills[`${sk.i}:${a}`] || 0);
+      const ptsB = b === -1 ? 1 : (state.subskills[`${sk.i}:${b}`] || 0);
+      const lit = ptsA > 0 && ptsB > 0;
+      return `<line x1="${pa.x}%" y1="${pa.y}%" x2="${pb.x}%" y2="${pb.y}%" class="${lit ? "lit" : ""}" />`;
+    }).join("");
+
+    const nodesLayer = document.getElementById("pentagram-nodes");
+    nodesLayer.innerHTML = subs.map(sub => {
+      const key = `${sk.i}:${sub.si}`;
+      const pts = state.subskills[key] || 0;
+      const max = sub.max || 5;
+      const isBig = sub.nb === 1;
+      const pos = getPos(sub.si);
+      const btnPx = isBig ? 44 : 32;
+      const cls = pts >= max ? "maxed" : (pts > 0 ? "lit" : "");
+      return `
+        <div class="pg-node ${pts > 0 ? "lit" : ""}" style="left:${pos.x}%;top:${pos.y}%;">
+          <button type="button" class="pg-btn ${isBig ? "big" : ""} ${cls}" data-pg-si="${sub.si}">
+            <div class="pg-sprite" style="${skillSpriteBg(sub.s, btnPx)}"></div>
+          </button>
+          <span class="pg-cnt">${pts}/${max}</span>
+        </div>
+      `;
+    }).join("") + `
+      <div class="pg-center-skill">
+        <div class="pg-center-box">
+          <div class="sk-sprite" style="${skillSpriteBg(sk.s, 48)}"></div>
+        </div>
+        <span class="pg-center-lbl">${sk.n}</span>
+      </div>
+    `;
+
+    nodesLayer.querySelectorAll(".pg-btn").forEach(btn => {
+      const si = Number(btn.dataset.pgSi);
+      const sub = bySi[si];
+      const key = `${sk.i}:${si}`;
+      const max = sub.max || 5;
+      btn.addEventListener("click", () => {
+        if (spent < 20) {
+          state.subskills[key] = Math.min(max, (state.subskills[key] || 0) + 1);
+          saveState();
+          renderPentagramModal();
+        }
+      });
+      btn.addEventListener("contextmenu", e => {
+        e.preventDefault();
+        state.subskills[key] = Math.max(0, (state.subskills[key] || 0) - 1);
+        saveState();
+        renderPentagramModal();
+      });
+      btn.addEventListener("mouseenter", e => {
+        globalTip.innerHTML = `<strong style="color:#fde68a">${sub.n}</strong> <span class="muted">(${state.subskills[key] || 0}/${max})</span><div style="margin-top:4px;color:#cbd5e1">${sub.d || ""}</div>`;
+        globalTip.classList.add("visible");
+        posTip(globalTip, e);
+      });
+      btn.addEventListener("mousemove", e => posTip(globalTip, e));
+      btn.addEventListener("mouseleave", () => globalTip.classList.remove("visible"));
+    });
   }
 
   // ==================== ITEMS VIEW (PRINT 2) ====================
@@ -896,86 +1022,117 @@
     const t = preCalc || runCalc();
     const r = k => Math.round((t.raw[k] || 0) * 10) / 10;
     const onlyNz = document.getElementById("calcs-only-nonzero").checked;
-    const box = (title, cls, rows) => {
-      const list = onlyNz ? rows.filter(x => !x[2]) : rows;
-      return `
-        <div class="calc-box ${cls}">
-          <div class="calc-box-head"><span>${title}</span></div>
-          <div class="calc-rows">${list.map(([l, v, z]) => `<div class="calc-row ${z ? "zero" : ""}"><span>${l}</span><strong>${v}</strong></div>`).join("") || `<span class="muted">Nenhum ativo</span>`}</div>
-        </div>
-      `;
-    };
+    const q = (document.getElementById("calcs-search")?.value || "").trim().toLowerCase();
 
-    document.getElementById("calcs-content").innerHTML = [
-      box("Skill Hit Damage", "c-off", [
-        ["Estimated Hit DPS", fmtCompact(t.estDps), false],
-        ["Enhanced Damage %", `+${t.ed}%`, t.ed === 0],
-        ["Attack Damage %", `+${t.attackDmgPct}%`, t.attackDmgPct === 0],
-        ["Additive Physical", r("additive_physical_dmg_flat"), r("additive_physical_dmg_flat") === 0],
-        ["Ignore Target Defense", `${t.ignoreDef}%`, t.ignoreDef === 0],
-        ["+All / Phys Skills", `+${t.allSkills} / +${t.physSkills}`, (t.allSkills + t.physSkills) === 0]
-      ]),
-      box("Attack / Cast Rate & Sustain", "c-off", [
-        ["Attacks per Second", `${t.aps}/s`, false],
-        ["Attack Speed %", `+${t.ias}%`, t.ias === 0],
-        ["Faster Cast Rate", `+${t.fcr}%`, t.fcr === 0],
-        ["Cooldown Recovery", `+${t.cdr}%`, t.cdr === 0],
-        ["Life Steal / Kill", `${t.lifeSteal}% / ${r("life_after_kill_flat")}`, t.lifeSteal === 0],
-        ["Mana Steal / Kill", `${t.manaSteal}% / ${r("mana_after_kill_flat")}`, t.manaSteal === 0]
-      ]),
-      box("Crits, Blows & Ailments", "c-off", [
-        ["Critical Strike Chance", `${t.crit}%`, t.crit === 0],
-        ["Critical Strike Damage", `${t.critDmg}%`, false],
-        ["Deadly Blow Chance", `${t.deadlyChance}%`, t.deadlyChance === 0],
-        ["Crushing Blow Chance", `${t.crushing}%`, t.crushing === 0],
-        ["Open Wounds", `${r("open_wound_chance_percent")}%`, r("open_wound_chance_percent") === 0],
-        ["Ailment Dmg / Crit", `${r("ailment_damage_percent")}% / ${r("ailment_critical_strike_chance_percent")}%`, r("ailment_damage_percent") === 0],
-        ["Extra Dmg Stunned / Bleed", `${r("extra_dmg_to_stunned_percent")}% / ${r("extra_dmg_to_bleeding_percent")}%`, (r("extra_dmg_to_stunned_percent") + r("extra_dmg_to_bleeding_percent")) === 0]
-      ]),
-      box("Attributes & Economy", "c-attr", [
-        ["Strength", t.totalStr, false],
-        ["Dexterity", t.totalDex, false],
-        ["Intelligence", t.totalInt, false],
-        ["Vitality", t.totalVit, false],
-        ["Energy", t.totalEnergy, false],
-        ["Attack Rating", t.totalAR, false],
-        ["Movement Speed", `+${t.moveSpeed}%`, t.moveSpeed === 0],
-        ["Magic Find / Gold", `${t.mf}% / ${t.gf}%`, (t.mf + t.gf) === 0]
-      ]),
-      box("Life, Mana & Armour", "c-def", [
-        ["Effective Hit Pool (eHP)", fmtCompact(t.estEhp), false],
-        ["Total Life", t.hp, false],
-        ["Total Mana", t.mana, false],
-        ["Armor (Defense)", `${t.totalArmor} (${t.armorMitPct}%)`, false],
-        ["Physical Dmg Reduction", `${t.dr}%`, t.dr === 0],
-        ["Magic Dmg Reduction", `${t.magicDr}%`, t.magicDr === 0],
-        ["Flat Dmg Reduced", r("reduced_dmg_taken_flat"), r("reduced_dmg_taken_flat") === 0]
-      ]),
-      box("5 Resistances & Avoidance", "c-def", [
-        ["Arcane Resistance", `${t.effArcane}% (Cap ${t.resCap}%)`, false],
-        ["Fire Resistance", `${t.effFire}% (Cap ${t.resCap}%)`, false],
-        ["Cold Resistance", `${t.effCold}% (Cap ${t.resCap}%)`, false],
-        ["Lightning Resistance", `${t.effLight}% (Cap ${t.resCap}%)`, false],
-        ["Poison Resistance", `${t.effPoison}% (Cap ${t.resCap}%)`, false],
-        ["Block / FHR", `${t.block}% / ${t.fhr}%`, (t.block + t.fhr) === 0],
-        ["Spell Suppression", `${r("suppress_spell_hits")}%`, r("suppress_spell_hits") === 0],
-        ["Cannot Be Frozen", r("cannot_be_frozen_none") > 0 ? "Yes" : "No", r("cannot_be_frozen_none") === 0]
-      ]),
-      box("Elemental & Magic Skills", "c-off", [
-        ["Magic Skill Dmg", `${r("magic_skill_dmg_percent")}%`, r("magic_skill_dmg_percent") === 0],
-        ["Arcane / Cold Skill Dmg", `${r("arcane_skill_dmg_percent")}% / ${r("cold_skill_dmg_percent")}%`, (r("arcane_skill_dmg_percent") + r("cold_skill_dmg_percent")) === 0],
-        ["Fire / Poison Skill Dmg", `${r("fire_skill_dmg_percent")}% / ${r("poison_skill_dmg_percent")}%`, (r("fire_skill_dmg_percent") + r("poison_skill_dmg_percent")) === 0],
-        ["Lightning Skill Dmg", `${r("lightning_skill_dmg_percent")}%`, r("lightning_skill_dmg_percent") === 0],
-        ["Ignore All Enemy Res", `${r("enemy_all_resist_percent")}%`, r("enemy_all_resist_percent") === 0]
-      ]),
-      box("Summoned (Summons / Sentries / Guardians)", "c-sum", [
-        ["Summon Damage / Life", `${r("summon_dmg_percent")}% / ${r("summon_life_percent")}%`, (r("summon_dmg_percent") + r("summon_life_percent")) === 0],
-        ["Summon Res / DR", `${r("summon_all_resist_percent")}% / ${r("summon_reduced_dmg_taken_percent")}%`, r("summon_all_resist_percent") === 0],
-        ["Summon Amount / IAS", `+${r("summon_amount_flat")} / ${r("summon_attack_speed_percent")}%`, r("summon_amount_flat") === 0],
-        ["Sentry Dmg / Amount", `${r("sentry_damage_percent")}% / +${r("sentry_amount")}`, r("sentry_damage_percent") === 0],
-        ["Guardian Dmg / IAS", `${r("guardian_damage_percent")}% / ${r("guardian_attack_speed_percent")}%`, r("guardian_damage_percent") === 0]
-      ])
-    ].join("");
+    // Cada linha: [label, valorExibido, isZero, listaDeSidsParaBreakdown, extraSources?]
+    const allBoxes = [
+      { title: "Skill Hit Damage", cls: "c-off", rows: [
+        ["Estimated Hit DPS", fmtCompact(t.estDps), false, ["attack_dmg_base", "enhanced_dmg_percent", "attack_dmg_percent", "additive_physical_dmg_flat"]],
+        ["Enhanced Damage %", `+${t.ed}%`, t.ed === 0, ["enhanced_dmg_percent", "physical_dmg_percent", "physical_skill_dmg_percent"]],
+        ["Attack Damage %", `+${t.attackDmgPct}%`, t.attackDmgPct === 0, ["attack_dmg_percent"]],
+        ["Additive Physical", r("additive_physical_dmg_flat"), r("additive_physical_dmg_flat") === 0, ["additive_physical_dmg_flat"]],
+        ["Ignore Target Defense", `${t.ignoreDef}%`, t.ignoreDef === 0, ["target_defense_ignored_percent"]],
+        ["+All / Phys Skills", `+${t.allSkills} / +${t.physSkills}`, (t.allSkills + t.physSkills) === 0, ["all_skills_flat", "all_skills_flat_class", "physical_skills_flat"]]
+      ]},
+      { title: "Attack / Cast Rate & Sustain", cls: "c-off", rows: [
+        ["Attacks per Second", `${t.aps}/s`, false, ["attacks_per_second_base", "attack_speed_percent", "total_attack_speed_percent"]],
+        ["Attack Speed %", `+${t.ias}%`, t.ias === 0, ["attack_speed_percent", "total_attack_speed_percent"]],
+        ["Faster Cast Rate", `+${t.fcr}%`, t.fcr === 0, ["faster_cast_rate_percent", "total_faster_cast_rate_percent"]],
+        ["Cooldown Recovery", `+${t.cdr}%`, t.cdr === 0, ["cooldown_recovery_percent"]],
+        ["Life Steal / Kill", `${t.lifeSteal}% / ${r("life_after_kill_flat")}`, t.lifeSteal === 0, ["life_stolen_per_hit_percent", "life_after_kill_flat"]],
+        ["Mana Steal / Kill", `${t.manaSteal}% / ${r("mana_after_kill_flat")}`, t.manaSteal === 0, ["mana_stolen_per_hit_percent", "mana_after_kill_flat"]]
+      ]},
+      { title: "Crits, Blows & Ailments", cls: "c-off", rows: [
+        ["Critical Strike Chance", `${t.crit}%`, t.crit === 0, ["critical_strike_chance_percent", "crit_chance_percent"]],
+        ["Critical Strike Damage", `${t.critDmg}%`, false, ["critical_strike_dmg_percent", "crit_dmg_percent"]],
+        ["Deadly Blow Chance", `${t.deadlyChance}%`, t.deadlyChance === 0, ["deadly_blow_chance_percent"]],
+        ["Crushing Blow Chance", `${t.crushing}%`, t.crushing === 0, ["crushing_blow_chance_percent"]],
+        ["Open Wounds", `${r("open_wound_chance_percent")}%`, r("open_wound_chance_percent") === 0, ["open_wound_chance_percent"]],
+        ["Ailment Dmg / Crit", `${r("ailment_damage_percent")}% / ${r("ailment_critical_strike_chance_percent")}%`, r("ailment_damage_percent") === 0, ["ailment_damage_percent", "ailment_critical_strike_chance_percent"]],
+        ["Extra Dmg Stunned / Bleed", `${r("extra_dmg_to_stunned_percent")}% / ${r("extra_dmg_to_bleeding_percent")}%`, (r("extra_dmg_to_stunned_percent") + r("extra_dmg_to_bleeding_percent")) === 0, ["extra_dmg_to_stunned_percent", "extra_dmg_to_bleeding_percent"]]
+      ]},
+      { title: "Attributes & Economy", cls: "c-attr", rows: [
+        ["Strength", t.totalStr, false, ["strength_flat", "all_attributes_flat", "strength_increase_percent"]],
+        ["Dexterity", t.totalDex, false, ["dexterity_flat", "all_attributes_flat"]],
+        ["Intelligence", t.totalInt, false, ["intelligence_flat", "all_attributes_flat"]],
+        ["Vitality", t.totalVit, false, ["vitality_flat", "all_attributes_flat"]],
+        ["Energy", t.totalEnergy, false, ["energy_flat", "all_attributes_flat"]],
+        ["Attack Rating", t.totalAR, false, ["attack_rating_flat", "attack_rating_percent"]],
+        ["Movement Speed", `+${t.moveSpeed}%`, t.moveSpeed === 0, ["movement_speed_percent"]],
+        ["Magic Find / Gold", `${t.mf}% / ${t.gf}%`, (t.mf + t.gf) === 0, ["magic_find_percent", "extra_gold_from_kills_percent"]]
+      ]},
+      { title: "Life, Mana & Armour", cls: "c-def", rows: [
+        ["Effective Hit Pool (eHP)", fmtCompact(t.estEhp), false, ["life_flat", "vitality_flat", "defense_base", "reduced_physical_dmg_taken_percent"]],
+        ["Total Life", t.hp, false, ["life_flat", "life_percent", "vitality_flat"]],
+        ["Total Mana", t.mana, false, ["mana_flat", "mana_percent", "energy_flat"]],
+        ["Armor (Defense)", `${t.totalArmor} (${t.armorMitPct}%)`, false, ["defense_base", "enhanced_defense_percent", "armor_flat"]],
+        ["Physical Dmg Reduction", `${t.dr}%`, t.dr === 0, ["reduced_physical_dmg_taken_percent", "reduced_all_dmg_taken_percent"]],
+        ["Magic Dmg Reduction", `${t.magicDr}%`, t.magicDr === 0, ["reduced_magic_dmg_taken_percent", "reduced_all_dmg_taken_percent"]],
+        ["Flat Dmg Reduced", r("reduced_dmg_taken_flat"), r("reduced_dmg_taken_flat") === 0, ["reduced_dmg_taken_flat"]]
+      ]},
+      { title: "5 Resistances & Avoidance", cls: "c-def", rows: [
+        ["Arcane Resistance", `${t.effArcane}% (Cap ${t.resCap}%)`, false, ["arcane_resist_percent", "all_resist_percent"], [{ value: t.diffPenalty, source: "Difficulty", name: "Difficulty Penalty" }]],
+        ["Fire Resistance", `${t.effFire}% (Cap ${t.resCap}%)`, false, ["fire_resist_percent", "all_resist_percent"], [{ value: t.diffPenalty, source: "Difficulty", name: "Difficulty Penalty" }]],
+        ["Cold Resistance", `${t.effCold}% (Cap ${t.resCap}%)`, false, ["cold_resist_percent", "all_resist_percent"], [{ value: t.diffPenalty, source: "Difficulty", name: "Difficulty Penalty" }]],
+        ["Lightning Resistance", `${t.effLight}% (Cap ${t.resCap}%)`, false, ["lightning_resist_percent", "all_resist_percent"], [{ value: t.diffPenalty, source: "Difficulty", name: "Difficulty Penalty" }]],
+        ["Poison Resistance", `${t.effPoison}% (Cap ${t.resCap}%)`, false, ["poison_resist_percent", "all_resist_percent"], [{ value: t.diffPenalty, source: "Difficulty", name: "Difficulty Penalty" }]],
+        ["Block / FHR", `${t.block}% / ${t.fhr}%`, (t.block + t.fhr) === 0, ["block_chance_base", "faster_hit_recovery_percent"]],
+        ["Spell Suppression", `${r("suppress_spell_hits")}%`, r("suppress_spell_hits") === 0, ["suppress_spell_hits"]],
+        ["Cannot Be Frozen", r("cannot_be_frozen_none") > 0 ? "Yes" : "No", r("cannot_be_frozen_none") === 0, ["cannot_be_frozen_none"]]
+      ]},
+      { title: "Elemental & Magic Skills", cls: "c-off", rows: [
+        ["Magic Skill Dmg", `${r("magic_skill_dmg_percent")}%`, r("magic_skill_dmg_percent") === 0, ["magic_skill_dmg_percent"]],
+        ["Arcane / Cold Skill Dmg", `${r("arcane_skill_dmg_percent")}% / ${r("cold_skill_dmg_percent")}%`, (r("arcane_skill_dmg_percent") + r("cold_skill_dmg_percent")) === 0, ["arcane_skill_dmg_percent", "cold_skill_dmg_percent"]],
+        ["Fire / Poison Skill Dmg", `${r("fire_skill_dmg_percent")}% / ${r("poison_skill_dmg_percent")}%`, (r("fire_skill_dmg_percent") + r("poison_skill_dmg_percent")) === 0, ["fire_skill_dmg_percent", "poison_skill_dmg_percent"]],
+        ["Lightning Skill Dmg", `${r("lightning_skill_dmg_percent")}%`, r("lightning_skill_dmg_percent") === 0, ["lightning_skill_dmg_percent"]],
+        ["Ignore All Enemy Res", `${r("enemy_all_resist_percent")}%`, r("enemy_all_resist_percent") === 0, ["enemy_all_resist_percent"]]
+      ]},
+      { title: "Summoned (Summons / Sentries / Guardians)", cls: "c-sum", rows: [
+        ["Summon Damage / Life", `${r("summon_dmg_percent")}% / ${r("summon_life_percent")}%`, (r("summon_dmg_percent") + r("summon_life_percent")) === 0, ["summon_dmg_percent", "summon_life_percent"]],
+        ["Summon Res / DR", `${r("summon_all_resist_percent")}% / ${r("summon_reduced_dmg_taken_percent")}%`, r("summon_all_resist_percent") === 0, ["summon_all_resist_percent", "summon_reduced_dmg_taken_percent"]],
+        ["Summon Amount / IAS", `+${r("summon_amount_flat")} / ${r("summon_attack_speed_percent")}%`, r("summon_amount_flat") === 0, ["summon_amount_flat", "summon_attack_speed_percent"]],
+        ["Sentry Dmg / Amount", `${r("sentry_damage_percent")}% / +${r("sentry_amount")}`, r("sentry_damage_percent") === 0, ["sentry_damage_percent", "sentry_amount"]],
+        ["Guardian Dmg / IAS", `${r("guardian_damage_percent")}% / ${r("guardian_attack_speed_percent")}%`, r("guardian_damage_percent") === 0, ["guardian_damage_percent", "guardian_attack_speed_percent"]]
+      ]}
+    ];
+
+    const rowDataMap = [];
+    const container = document.getElementById("calcs-content");
+    container.innerHTML = allBoxes.map(b => {
+      const list = onlyNz ? b.rows.filter(x => !x[2]) : b.rows;
+      const rowsHtml = list.map(row => {
+        const [label, val, isZero, sids, extra] = row;
+        const matched = q && label.toLowerCase().includes(q);
+        const rid = rowDataMap.length;
+        rowDataMap.push({ label, val, sids: sids || [], extra: extra || [] });
+        return `<div class="calc-row ${isZero ? "zero" : ""} ${matched ? "matched" : ""}" data-calc-rid="${rid}"><span>${label}</span><strong>${val}</strong></div>`;
+      }).join("");
+      return `<div class="calc-box ${b.cls}"><div class="calc-box-head"><span>${b.title}</span></div><div class="calc-rows">${rowsHtml || `<span class="muted">Nenhum ativo</span>`}</div></div>`;
+    }).join("");
+
+    // Hover Source Breakdown estilo PoB (Print 3)
+    container.querySelectorAll(".calc-row").forEach(el => {
+      const info = rowDataMap[Number(el.dataset.calcRid)];
+      el.addEventListener("mouseenter", e => {
+        const srcs = t.getSources(info.sids, info.extra);
+        let bodyHtml = "";
+        if (!srcs.length) {
+          bodyHtml = `<div class="muted" style="margin-top:4px;">Nenhuma fonte ativa (0)</div>`;
+        } else {
+          const trs = srcs.map(s => `<tr><td>${s.value > 0 ? "+" : ""}${s.value}</td><td>${s.source}</td><td>${s.name}</td></tr>`).join("");
+          bodyHtml = `<table class="pob-breakdown-table"><thead><tr><th>Value</th><th>Source</th><th>Source Name</th></tr></thead><tbody>${trs}</tbody></table>`;
+        }
+        globalTip.style.borderColor = "#22c55e";
+        globalTip.innerHTML = `<strong style="color:#4ade80">${info.label}: ${info.val}</strong>${bodyHtml}`;
+        globalTip.classList.add("visible");
+        posTip(globalTip, e);
+      });
+      el.addEventListener("mousemove", e => posTip(globalTip, e));
+      el.addEventListener("mouseleave", () => {
+        globalTip.classList.remove("visible");
+        globalTip.style.borderColor = "#8a642c";
+      });
+    });
   }
 
   // ==================== CODEX VIEW ====================
@@ -1185,13 +1342,21 @@
     b.classList.add("active"); pickerRarity = b.dataset.r; renderPickerList();
   }));
 
-  // Sub-skills modal
+  // Sub-skills pentagram modal
   const subModal = document.getElementById("subskill-modal");
   document.getElementById("subskill-close").addEventListener("click", () => subModal.classList.remove("open"));
   subModal.addEventListener("click", e => { if (e.target === subModal) subModal.classList.remove("open"); });
+  document.getElementById("pentagram-reset").addEventListener("click", () => {
+    if (!activePentagramSkill) return;
+    for (const sub of (activePentagramSkill.subs || [])) delete state.subskills[`${activePentagramSkill.i}:${sub.si}`];
+    saveState();
+    renderPentagramModal();
+  });
 
   // Calcs & Codex
   document.getElementById("calcs-only-nonzero").addEventListener("change", () => renderCalcsView());
+  const calcsSearchEl = document.getElementById("calcs-search");
+  if (calcsSearchEl) calcsSearchEl.addEventListener("input", () => renderCalcsView());
   document.querySelectorAll("#codex-nav .pob-btn").forEach(b => b.addEventListener("click", () => {
     document.querySelectorAll("#codex-nav .pob-btn").forEach(x => x.classList.remove("active"));
     b.classList.add("active"); activeCodexTab = b.dataset.cx; renderCodexView();

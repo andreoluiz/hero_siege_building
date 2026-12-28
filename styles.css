@@ -558,10 +558,187 @@ html, body {
 }
 
 .calc-rows { padding: 6px 9px; display: flex; flex-direction: column; gap: 3px; font-family: Consolas, monospace; font-size: 11.5px; }
-.calc-row { display: flex; justify-content: space-between; gap: 8px; }
+.calc-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px;
+  border-radius: 3px;
+  cursor: default;
+  border: 1px solid transparent;
+}
+.calc-row:hover {
+  background: rgba(34, 197, 94, 0.14);
+  border-color: #22c55e;
+}
+.calc-row.matched {
+  background: rgba(250, 204, 21, 0.2);
+  border-color: #facc15;
+  box-shadow: 0 0 8px rgba(250, 204, 21, 0.35);
+}
 .calc-row span { color: #a99eb8; }
 .calc-row strong { color: #fff; }
 .calc-row.zero span, .calc-row.zero strong { color: #524a5e; }
+
+/* PoB Source Breakdown Table Tooltip (Print 3) */
+.pob-breakdown-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: Consolas, monospace;
+  font-size: 11px;
+  margin-top: 5px;
+}
+.pob-breakdown-table th {
+  text-align: left;
+  color: #86efac;
+  border-bottom: 1px solid #22c55e;
+  padding: 2px 6px;
+}
+.pob-breakdown-table td {
+  padding: 2px 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  color: #e5e7eb;
+}
+.pob-breakdown-table td:first-child {
+  color: #4ade80;
+  font-weight: 700;
+  text-align: right;
+}
+
+/* Skill Tooltip Completo Estilo In-Game (Print 1) */
+.hs-skill-tip {
+  min-width: 320px;
+  max-width: 400px;
+  border: 2px solid #8a1c28 !important;
+  background: rgba(10, 6, 10, 0.98) !important;
+}
+.hst-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.hst-left { display: flex; gap: 10px; align-items: flex-start; }
+.hst-icon {
+  width: 48px; height: 48px; flex-shrink: 0;
+  border: 1.5px solid #8a642c; border-radius: 4px;
+  background-color: #12090d; background-repeat: no-repeat; image-rendering: pixelated;
+}
+.hst-name { font-size: 15px; font-weight: 800; color: #f3d286; line-height: 1.15; }
+.hst-el { font-size: 11.5px; color: #cbd5e1; font-weight: 700; }
+.hst-type { font-size: 11px; color: #f87171; font-weight: 700; }
+.hst-right { text-align: right; font-family: Consolas, monospace; font-size: 11.5px; color: #93c5fd; line-height: 1.45; }
+.hst-desc { font-size: 11.5px; color: #d6cee0; margin-bottom: 8px; line-height: 1.4; }
+.hst-tags { font-size: 11px; color: #e2b878; margin-bottom: 4px; }
+.hst-scaler { font-size: 11.5px; color: #fb923c; font-weight: 700; margin-bottom: 6px; }
+.hst-effects { border-top: 1px solid #35222a; padding-top: 6px; margin-bottom: 8px; font-size: 11.5px; }
+.hst-eff-row { display: flex; gap: 8px; margin-bottom: 2px; }
+.hst-eff-lbl { color: #fb923c; font-weight: 700; min-width: 110px; }
+.hst-eff-val { color: #fff; font-family: Consolas, monospace; }
+.hst-syn-title { color: #22c55e; font-weight: 800; font-size: 12px; margin-bottom: 4px; }
+.hst-syn-row { display: flex; justify-content: space-between; font-size: 11.5px; gap: 10px; }
+.hst-syn-row span:first-child { color: #d6c5a3; }
+.hst-syn-row span:last-child { color: #818cf8; font-weight: 700; }
+
+/* Pentagrama Invertido Real (Print 2 — MEAT BOMB) */
+.pentagram-modal-box {
+  max-width: 620px;
+  background: radial-gradient(circle at center, #2d1213 0%, #19090b 100%);
+  border: 3px solid #592528;
+  outline: 2px solid #240c0e;
+}
+.pentagram-modal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  text-align: center;
+}
+.pentagram-modal-head > div { flex: 1; }
+.pentagram-modal-head h2 {
+  font-size: 17px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #f3e5d0;
+}
+.pentagram-board {
+  position: relative;
+  width: 100%;
+  height: 440px;
+  margin: 4px auto;
+}
+.pentagram-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.pentagram-svg line {
+  stroke: #7e4b7c;
+  stroke-width: 2.2;
+}
+.pentagram-svg line.lit {
+  stroke: #e879f9;
+  stroke-width: 3;
+  filter: drop-shadow(0 0 5px rgba(232, 121, 249, 0.7));
+}
+.pentagram-nodes { position: absolute; inset: 0; }
+.pg-node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.pg-btn {
+  width: 36px; height: 36px;
+  border-radius: 50%;
+  background: #140b0e;
+  border: 2px solid #4c3340;
+  cursor: pointer;
+  padding: 0;
+  display: flex; align-items: center; justify-content: center;
+  opacity: 0.58;
+  transition: all 0.14s;
+  overflow: hidden;
+}
+.pg-btn.big { width: 48px; height: 48px; border-width: 2.5px; }
+.pg-btn:hover { opacity: 1; border-color: var(--gold); transform: scale(1.1); z-index: 6; }
+.pg-btn.lit { opacity: 1; border-color: #e879f9; box-shadow: 0 0 12px rgba(232, 121, 249, 0.55); }
+.pg-btn.maxed { opacity: 1; border-color: #fbbf24; box-shadow: 0 0 14px rgba(251, 191, 36, 0.65); }
+.pg-sprite { width: 100%; height: 100%; background-repeat: no-repeat; image-rendering: pixelated; }
+.pg-cnt { font-family: Consolas, monospace; font-size: 10.5px; font-weight: 800; color: #b7a9c2; background: rgba(10,6,10,0.8); padding: 0 4px; border-radius: 3px; }
+.pg-node.lit .pg-cnt { color: #fde68a; }
+
+.pg-center-skill {
+  position: absolute;
+  left: 50%;
+  top: 86%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.pg-center-box {
+  width: 54px; height: 54px;
+  border: 2px solid #b91c1c;
+  border-radius: 6px;
+  background: #160a0d;
+  box-shadow: 0 0 16px rgba(220, 38, 38, 0.5);
+  overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+}
+.pg-center-lbl { font-size: 11px; font-weight: 800; color: #f3d286; letter-spacing: 0.06em; text-transform: uppercase; }
+.pentagram-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  padding-top: 8px;
+  font-size: 12px;
+}
 
 /* ==================== VIEW 5: CODEX ==================== */
 .codex-bar { padding: 8px 14px; background: #120f17; border-bottom: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: 6px; }

@@ -1,7 +1,4 @@
-// ==================== MOTOR DE CÁLCULO PoB v4 (GENERALISTA — TODOS OS 218 STATUS DO HERO SIEGE) ====================
-// Cobre: Base Stats, Offensive, Defensive (5 Resistências + Caps + Absorbs + Suppression), Summoned (Summons/Sentries/Guardians)
-// Combina: Equipamentos (Rolls + Estrelas 0★–5★ + Sockets) + Charms + Relíquias + Incarnation Tree + Buffs + Dificuldade
-
+// ==================== MOTOR DE CÁLCULO PoB v5 (218 STATUS + SOURCE BREAKDOWN POR FONTE) ====================
 window.SOCKET_GEMS = {
   none:    { label: "Vazio", stats: {} },
   ruby:    { label: "Ruby (+25 STR / +35% ED)", stats: { strength_flat: 25, enhanced_dmg_percent: 35 } },
@@ -14,70 +11,61 @@ window.SOCKET_GEMS = {
 };
 
 window.PoBEngine = (function () {
-  function parseRelicLines(lines, raw) {
-    for (const line of (lines || [])) {
-      const l = line.toLowerCase();
-      const m = line.match(/([+-]?\d+(?:\.\d+)?)(%?)/);
-      if (!m) continue;
-      const val = parseFloat(m[1]);
-      const add = (k, v) => { raw[k] = (raw[k] || 0) + v; };
-      if (l.includes("life steal") || l.includes("life stolen")) add("life_stolen_per_hit_percent", val);
-      else if (l.includes("mana steal") || l.includes("mana stolen")) add("mana_stolen_per_hit_percent", val);
-      else if (l.includes("crushing blow")) add("crushing_blow_chance_percent", val);
-      else if (l.includes("deadly blow")) add("deadly_blow_chance_percent", val);
-      else if (l.includes("attack speed")) add("attack_speed_percent", val);
-      else if (l.includes("movement speed")) add("movement_speed_percent", val);
-      else if (l.includes("all resist")) add("all_resist_percent", val);
-      else if (l.includes("damage reduction")) add("reduced_physical_dmg_taken_percent", val);
-      else if (l.includes("physical") && l.includes("damage")) add("enhanced_dmg_percent", val);
-      else if (l.includes("critical") && l.includes("chance")) add("critical_strike_chance_percent", val);
-      else if (l.includes("critical") && l.includes("damage")) add("critical_strike_dmg_percent", val);
-      else if (l.includes("strength")) add("strength_flat", val);
-      else if (l.includes("vitality")) add("vitality_flat", val);
-      else if (l.includes("all skill")) add("all_skills_flat", val);
-    }
-  }
-
   function compute({ stageId, equipped, relics, diffPenalty, buffsActive, overrideSwap, getRollFn, hasRangeFn, getStarsFn, getSocketsFn }) {
     const inc = typeof window.getIncarnationBonuses === "function"
       ? window.getIncarnationBonuses()
       : { str: 0, vit: 0, life: 0, allRes: 0, resCap: 75, ias: 0, moveSpeed: 0, lifeSteal: 0, physDmg: 0, crit: 0, critDmg: 0, armor: 0, dr: 0, points: 0 };
 
-    // Nível de referência conforme a etapa
     let charLvl = 100, baseStr = 200, baseVit = 200;
     if (stageId === "gear-1") { charLvl = 20; baseStr = 55; baseVit = 25; }
     else if (stageId === "gear-2") { charLvl = 40; baseStr = 95; baseVit = 65; }
     else if (stageId === "gear-5") { charLvl = 100; baseStr = 400; baseVit = 0; }
 
-    // Mapa genérico que acumula TODOS os 218 stat IDs sem perder nenhum!
-    const raw = {
-      strength_flat: baseStr + inc.str,
-      vitality_flat: baseVit + inc.vit,
-      dexterity_flat: 15,
-      intelligence_flat: 15,
-      energy_flat: 15,
-      life_flat: 1000 + inc.life,
-      mana_flat: 180,
-      defense_base: 120 + inc.armor,
-      attack_dmg_base: 45,
-      attacks_per_second_base: 1.25,
-      attack_rating_flat: 250,
-      enhanced_dmg_percent: inc.physDmg,
-      attack_speed_percent: inc.ias,
-      movement_speed_percent: inc.moveSpeed,
-      life_stolen_per_hit_percent: inc.lifeSteal,
-      critical_strike_chance_percent: 5 + inc.crit,
-      critical_strike_dmg_percent: 150 + inc.critDmg,
-      reduced_physical_dmg_taken_percent: inc.dr,
-      all_resist_percent: inc.allRes,
-      life_per_second_flat: 6,
-      mana_per_second_flat: 6
+    const raw = {};
+    const sources = {}; // sid -> [{ value, source, name }]
+    const g = k => Number(raw[k] || 0);
+    const add = (k, v, srcType = "Base", srcName = "") => {
+      if (!v) return;
+      raw[k] = (raw[k] || 0) + v;
+      if (!sources[k]) sources[k] = [];
+      sources[k].push({ value: Math.round(v * 100) / 100, source: srcType, name: srcName });
     };
 
-    const g = k => Number(raw[k] || 0);
-    const add = (k, v) => { raw[k] = (raw[k] || 0) + v; };
+    // Base do personagem
+    add("strength_flat", baseStr, "Base", `Attributes (Lv ${charLvl})`);
+    add("vitality_flat", baseVit, "Base", `Attributes (Lv ${charLvl})`);
+    add("dexterity_flat", 15, "Base", "Base Character");
+    add("intelligence_flat", 15, "Base", "Base Character");
+    add("energy_flat", 15, "Base", "Base Character");
+    add("life_flat", 1000, "Base", "Base Life");
+    add("mana_flat", 180, "Base", "Base Mana");
+    add("defense_base", 120, "Base", "Base Armor");
+    add("attack_dmg_base", 45, "Base", "Base Unarmed/Weapon");
+    raw.attacks_per_second_base = 1.25;
+    add("attack_rating_flat", 250, "Base", "Base Attack Rating");
+    add("critical_strike_chance_percent", 5, "Base", "Base Crit");
+    add("critical_strike_dmg_percent", 150, "Base", "Base Crit Mult");
+    add("life_per_second_flat", 6, "Base", "Base Regen");
+    add("mana_per_second_flat", 6, "Base", "Base Regen");
 
-    // 1. Equipamentos + Charms (Rolls + Estrelas 0★–5★ + Sockets)
+    // Incarnation Tree
+    if (inc.points > 0) {
+      const tName = `Incarnation Tree (${inc.points} pts)`;
+      add("strength_flat", inc.str, "Tree", tName);
+      add("vitality_flat", inc.vit, "Tree", tName);
+      add("life_flat", inc.life, "Tree", tName);
+      add("all_resist_percent", inc.allRes, "Tree", tName);
+      add("attack_speed_percent", inc.ias, "Tree", tName);
+      add("movement_speed_percent", inc.moveSpeed, "Tree", tName);
+      add("life_stolen_per_hit_percent", inc.lifeSteal, "Tree", tName);
+      add("enhanced_dmg_percent", inc.physDmg, "Tree", tName);
+      add("critical_strike_chance_percent", inc.crit, "Tree", tName);
+      add("critical_strike_dmg_percent", inc.critDmg, "Tree", tName);
+      add("defense_base", inc.armor, "Tree", tName);
+      add("reduced_physical_dmg_taken_percent", inc.dr, "Tree", tName);
+    }
+
+    // 1. Equipamentos + Charms (com Rolls + Estrelas + Sockets)
     for (const entry of equipped) {
       const isSwapped = overrideSwap && entry.overrideKey === overrideSwap.overrideKey;
       const item = isSwapped ? overrideSwap.item : entry.item;
@@ -85,6 +73,8 @@ window.PoBEngine = (function () {
 
       const stars = !isSwapped && typeof getStarsFn === "function" ? getStarsFn(stageId, entry.overrideKey) : 0;
       const starMult = item.rarity === "runeword" ? 1 : (1 + stars * 0.1);
+      const itemLabel = stars > 0 ? `${item.name} (${stars}★)` : item.name;
+      const srcType = entry.overrideKey.startsWith("charm:") ? "Charm" : "Item";
 
       (item.st || []).forEach((st, idx) => {
         if (!st.sid) return;
@@ -97,8 +87,10 @@ window.PoBEngine = (function () {
         }
         if (st.sid === "attacks_per_second_base") {
           raw.attacks_per_second_base = Math.max(raw.attacks_per_second_base, val);
+          if (!sources.attacks_per_second_base) sources.attacks_per_second_base = [];
+          sources.attacks_per_second_base.push({ value: val, source: srcType, name: itemLabel });
         } else {
-          add(st.sid, val);
+          add(st.sid, val, srcType, itemLabel);
         }
       });
 
@@ -107,7 +99,9 @@ window.PoBEngine = (function () {
         for (const gemKey of sockArr) {
           const gem = window.SOCKET_GEMS[gemKey];
           if (gem && gem.stats) {
-            for (const [sid, v] of Object.entries(gem.stats)) add(sid, v);
+            for (const [sid, v] of Object.entries(gem.stats)) {
+              add(sid, v, "Socket", `${gem.label.split(" ")[0]} em ${item.name}`);
+            }
           }
         }
       }
@@ -116,19 +110,50 @@ window.PoBEngine = (function () {
     // 2. Relíquias
     for (const rel of (relics || [])) {
       if (!rel || rel.rarity === "empty" || rel.rarity === "locked") continue;
-      parseRelicLines(rel.stats || [], raw);
+      for (const line of (rel.stats || [])) {
+        const l = line.toLowerCase();
+        const m = line.match(/([+-]?\d+(?:\.\d+)?)(%?)/);
+        if (!m) continue;
+        const val = parseFloat(m[1]);
+        if (l.includes("life steal") || l.includes("life stolen")) add("life_stolen_per_hit_percent", val, "Relic", rel.name);
+        else if (l.includes("mana steal") || l.includes("mana stolen")) add("mana_stolen_per_hit_percent", val, "Relic", rel.name);
+        else if (l.includes("crushing blow")) add("crushing_blow_chance_percent", val, "Relic", rel.name);
+        else if (l.includes("deadly blow")) add("deadly_blow_chance_percent", val, "Relic", rel.name);
+        else if (l.includes("attack speed")) add("attack_speed_percent", val, "Relic", rel.name);
+        else if (l.includes("movement speed")) add("movement_speed_percent", val, "Relic", rel.name);
+        else if (l.includes("all resist")) add("all_resist_percent", val, "Relic", rel.name);
+        else if (l.includes("damage reduction")) add("reduced_physical_dmg_taken_percent", val, "Relic", rel.name);
+        else if (l.includes("physical") && l.includes("damage")) add("enhanced_dmg_percent", val, "Relic", rel.name);
+        else if (l.includes("critical") && l.includes("chance")) add("critical_strike_chance_percent", val, "Relic", rel.name);
+        else if (l.includes("critical") && l.includes("damage")) add("critical_strike_dmg_percent", val, "Relic", rel.name);
+        else if (l.includes("strength")) add("strength_flat", val, "Relic", rel.name);
+        else if (l.includes("vitality")) add("vitality_flat", val, "Relic", rel.name);
+        else if (l.includes("all skill")) add("all_skills_flat", val, "Relic", rel.name);
+      }
     }
 
-    // 3. Buffs Ativos (Unholy Form + Passivas + DR)
+    // 3. Buffs Ativos
     if (buffsActive) {
       const skBoost = 1 + (g("all_skills_flat") + g("all_skills_flat_class") + g("physical_skills_flat")) * 0.04;
-      add("enhanced_dmg_percent", Math.round(140 * skBoost));
-      add("attack_speed_percent", Math.round(35 * skBoost));
-      add("life_stolen_per_hit_percent", 4);
-      add("reduced_physical_dmg_taken_percent", 15);
+      add("enhanced_dmg_percent", Math.round(140 * skBoost), "Buff", "Unholy Form + Passivas");
+      add("attack_speed_percent", Math.round(35 * skBoost), "Buff", "Unholy Form / Rage");
+      add("life_stolen_per_hit_percent", 4, "Buff", "Hunger For Blood");
+      add("reduced_physical_dmg_taken_percent", 15, "Buff", "Chain Rip / Boss DR");
     }
 
-    // 4. Resolver stats baseados em nível (*_based_on_level_*) e all_attributes
+    // Helper para juntar fontes de vários sids (usado no hover breakdown de Calcs!)
+    function getSources(sids, extraRows = []) {
+      const out = [];
+      for (const sid of sids) {
+        if (sources[sid]) out.push(...sources[sid]);
+      }
+      for (const er of extraRows) {
+        if (er.value) out.push(er);
+      }
+      return out;
+    }
+
+    // 4. Resolver totais
     const allAttr = g("all_attributes_flat");
     const allAttrPct = g("all_attributes_percent");
     const totalStr = Math.round((g("strength_flat") + allAttr + g("strength_based_on_level_flat") * charLvl) * (1 + (g("strength_increase_percent") + g("strength_percent") + allAttrPct) / 100));
@@ -140,10 +165,8 @@ window.PoBEngine = (function () {
     const defBase = g("defense_base") + g("armor_flat") + (g("defense_based_on_level_flat") + g("armor_based_on_level_flat")) * charLvl;
     const defPct = g("enhanced_defense_percent") + g("defense_percent") + g("armor_increase_percent") + g("enhanced_defense_based_on_level_percent") * charLvl;
     const totalArmor = Math.round(defBase * (1 + defPct / 100));
-
     const totalAR = Math.round((g("attack_rating_flat") + g("attack_rating_based_on_level_flat") * charLvl + totalDex * 5) * (1 + g("attack_rating_percent") / 100));
 
-    // 5. 5 Resistências + Max Caps individuais
     const baseCap = inc.resCap + g("max_all_resist_percent");
     const allR = g("all_resist_percent") + g("all_resists_percent");
     const clampR = (val, capBonus) => Math.max(-75, Math.min(baseCap + capBonus, Math.round(val + allR + diffPenalty)));
@@ -155,7 +178,6 @@ window.PoBEngine = (function () {
     const effPoison = clampR(g("poison_resist_percent"), g("max_poison_resist_percent"));
     const avgEffRes = Math.round((effArcane + effFire + effCold + effLight + effPoison) / 5);
 
-    // 6. Ofensivos & DPS
     const allSkills = g("all_skills_flat") + g("all_skills_flat_class");
     const physSkills = g("physical_skills_flat") + g("melee_skills_flat");
     const ed = Math.round(g("enhanced_dmg_percent") + g("enhanced_dmg_based_on_level_percent") * charLvl + g("physical_dmg_percent") + g("physical_skill_dmg_percent"));
@@ -188,7 +210,6 @@ window.PoBEngine = (function () {
       aps * 12
     );
 
-    // 7. Vida, Mana e eHP
     const hp = Math.round((g("life_flat") + g("life_based_on_level_flat") * charLvl + totalVit * 18) * (1 + g("life_percent") / 100));
     const mana = Math.round((g("mana_flat") + g("mana_based_on_level_flat") * charLvl + totalEnergy * 6) * (1 + g("mana_percent") / 100));
     const dr = Math.round(g("reduced_physical_dmg_taken_percent") + g("reduced_all_dmg_taken_percent") + g("dmg_reduction_percent"));
@@ -200,7 +221,7 @@ window.PoBEngine = (function () {
     const estEhp = Math.round(hp * ((physFactor + elemFactor) / 2));
 
     return {
-      raw, charLvl, incPts: inc.points, resCap: baseCap,
+      raw, sources, getSources, diffPenalty, charLvl, incPts: inc.points, resCap: baseCap,
       totalStr, totalDex, totalInt, totalVit, totalEnergy, totalArmor, totalAR,
       armorMitPct: Math.round(armorMit * 100),
       aps: Number(aps.toFixed(2)),
