@@ -1049,3 +1049,6 @@ code { background: #241926; color: var(--gold); padding: 1px 5px; border-radius:
   gap: 10px;
   margin-top: 6px;
 }
+
+.attribute-inputs { display: flex; flex-wrap: wrap; gap: 12px; }
+.attribute-inputs input { width: 6em; margin-left: 0.5em; }

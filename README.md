@@ -10,9 +10,18 @@ Planejador de builds desktop estilo **Path of Building** para **Hero Siege (2.0+
 - **Codex** integrado (100 Runewords, 62 Chaves com ícones, 167 Relíquias, 63 Augments, 48 Bosses & Drops e Loot Filters).
 - **Importar / Exportar** builds (incluindo códigos do Planner do MisterSleepyCat).
 
-## Como rodar / gerar o `.exe`
+## Como rodar e empacotar
 ```bash
-npm install
+npm ci
 npm start       # Abre o app em modo desktop
 npm run build   # Gera o instalador Windows (.exe) em dist/
 ```
+
+No Ubuntu ou Debian de 64 bits (amd64), gere e instale o pacote Linux:
+
+```bash
+npm run build:linux
+sudo apt install ./dist/hero-siege-building_1.4.0_amd64.deb
+```
+
+Depois, abra **Hero Siege Building** pelo menu de aplicativos. No Linux, use **Check Update** e **Baixar e Atualizar** para abrir o pacote da nova versão no instalador do sistema. Confirme a instalação e reabra o app.

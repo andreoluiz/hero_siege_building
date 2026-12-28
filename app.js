@@ -2,6 +2,17 @@
 (function () {
   const SAVE_KEY = "hs_building_state_v1";
   const LIBRARY_KEY = "hs_building_library_v1";
+  const ATTRIBUTE_BUDGET = 400;
+  const ATTRIBUTES = ["strength", "dexterity", "intelligence", "vitality", "energy"];
+  const BUFF_STATS = {
+    "damage": "combat_damage_percent",
+    "attack speed": "attack_speed_percent",
+    "cast speed": "faster_cast_rate_percent",
+    "movement speed": "movement_speed_percent",
+    "physical damage reduction": "reduced_physical_dmg_taken_percent",
+    "life replenish": "life_replenish_percent",
+    "life steal": "life_steal_percent"
+  };
 
   const SLOT_KEYS = [
     ["weapon", "WEAPON"], ["offhand", "OFF-HAND"], ["helm", "HELM"],
@@ -47,6 +58,96 @@
     { col: 0, row: 8, cw: 1, ch: 3 }
   ];
   const CHARM_GRID = { x0: 79.6, y0: 0.7, cellW: 6.55, cellH: 8.9 };
+  const CHARM_CELLS = [...CHARM_SLOTS];
+  for (let row = 0; row < 11; row++) {
+    for (let col = 0; col < 3; col++) {
+      if ((row === 3 || row === 7) && col !== 1) continue;
+      if (!CHARM_CELLS.some(cell => cell.col === col && cell.row === row)) {
+        CHARM_CELLS.push({ col, row, cw: 1, ch: 1 });
+      }
+    }
+  }
+
+  const CHARM_CELL_MASK = CHARM_CELLS.reduce((mask, cell) => mask | (1n << BigInt(cell.row * 3 + cell.col)), 0n);
+
+  function charmSize(item, index) {
+    const meta = HS_ITEMS_DB[item.k]?.metadata;
+    const legacy = CHARM_CELLS[index];
+    return { cw: item.width || meta?.Width || legacy.cw, ch: item.height || meta?.Height || legacy.ch };
+  }
+
+  function charmMask(cell, { cw, ch }) {
+    if (cell.col + cw > 3 || cell.row + ch > 11) return 0n;
+    let mask = 0n;
+    for (let y = cell.row; y < cell.row + ch; y++) {
+      for (let x = cell.col; x < cell.col + cw; x++) mask |= 1n << BigInt(y * 3 + x);
+    }
+    return (mask & CHARM_CELL_MASK) === mask ? mask : 0n;
+  }
+
+  function equippedCharms() {
+    return CHARM_CELLS.flatMap((cell, index) => {
+      const key = `charm:${index}`;
+      const item = state.gear[key];
+      if (!item) return [];
+      const size = charmSize(item, index);
+      return [{ key, index, item, size, mask: charmMask(cell, size) }];
+    });
+  }
+
+  function organizeCharms() {
+    const charms = equippedCharms().sort((a, b) => b.size.cw * b.size.ch - a.size.cw * a.size.ch);
+    if (!charms.length) return false;
+    const occupied = charms.reduce((mask, charm) => mask | charm.mask, 0n);
+    const rectangles = [];
+    for (const cell of CHARM_CELLS) {
+      for (let cw = 1; cw <= 3 - cell.col; cw++) {
+        for (let ch = 1; ch <= 11 - cell.row; ch++) {
+          const mask = charmMask(cell, { cw, ch });
+          if (mask) rectangles.push({ mask, area: cw * ch });
+        }
+      }
+    }
+    rectangles.sort((a, b) => b.area - a.area);
+    const currentArea = rectangles.find(rect => !(rect.mask & occupied))?.area || 0;
+    const availableArea = CHARM_CELLS.length - charms.reduce((sum, charm) => sum + charm.size.cw * charm.size.ch, 0);
+    const placements = charms.map(charm => CHARM_CELLS.map((cell, index) => ({
+      index, mask: charmMask(cell, charm.size)
+    })).filter(place => place.mask));
+    const chosen = [];
+    let attempts = 50000;
+    function fit(depth, mask) {
+      if (depth === charms.length) return true;
+      if (--attempts <= 0) return false;
+      for (const place of placements[depth]) {
+        if (place.mask & mask) continue;
+        chosen[depth] = place.index;
+        if (fit(depth + 1, mask | place.mask)) return true;
+        if (attempts <= 0) return false;
+      }
+      return false;
+    }
+    for (const rect of rectangles) {
+      if (rect.area > availableArea) continue;
+      if (rect.area <= currentArea || attempts <= 0) break;
+      if (!fit(0, rect.mask)) continue;
+      const fields = ["gear", "rolls", "stars", "sockets"];
+      const snapshots = charms.map(charm => fields.map(field => state[field][charm.key]));
+      for (const charm of charms) for (const field of fields) delete state[field][charm.key];
+      charms.forEach((charm, index) => {
+        const key = `charm:${chosen[index]}`;
+        fields.forEach((field, i) => {
+          if (snapshots[index][i] !== undefined) state[field][key] = snapshots[index][i];
+        });
+        state.gear[key] = { ...charm.item, width: charm.size.cw, height: charm.size.ch };
+      });
+      const inspected = charms.findIndex(charm => charm.key === inspectedKey);
+      if (inspected !== -1) inspectedKey = `charm:${chosen[inspected]}`;
+      return true;
+    }
+    return false;
+  }
+
 
   // ==================== STATE & BUILD LIBRARY ====================
   let buildsLibrary = loadLibrary();
@@ -67,12 +168,11 @@
       level: 100,
       diffPenalty: -50,
       mainSkillKey: "",
+      attributes: {},
       config: {
         enemyType: "boss",
-        unholyForm: false,
-        chainRipDr: false,
-        coffeeMug: false,
-        lowLife: false,
+        activeBuffs: {},
+        enemyFrostbitten: false,
         enemyBleeding: false,
         enemyStunned: false,
         enemyFrozen: false,
@@ -96,7 +196,19 @@
     const def = defaultState();
     if (!raw || !raw.classId) return def;
     const merged = Object.assign(def, raw);
-    merged.config = Object.assign({}, def.config, raw.config || {});
+    merged.config = Object.assign({}, defaultState().config, raw.config || {});
+    if (raw.config?.enemyFrostbitten === undefined) merged.config.enemyFrostbitten = !!raw.config?.enemyFrozen;
+    if (raw.config?.activeBuffs === undefined && raw.config?.unholyForm) merged.config.activeBuffs = { "skill:unholyForm": true };
+    // Existing builds had an automatic attribute split in the calculator.
+    const previous = merged.level >= 90 ? { strength: 400 } : merged.level >= 40
+      ? { strength: 200, vitality: 200 } : { strength: 55, vitality: 25 };
+    const source = raw.attributes || previous;
+    let remaining = ATTRIBUTE_BUDGET;
+    merged.attributes = Object.fromEntries(ATTRIBUTES.map(attr => {
+      const value = Math.max(0, Math.min(remaining, Math.floor(Number(source[attr]) || 0)));
+      remaining -= value;
+      return [attr, value];
+    }));
     return merged;
   }
 
@@ -180,7 +292,8 @@
     return {
       k: entry.k, name: entry.n, rarity: entry.r || "satanic",
       tier: entry.tier || "", lvl: entry.lvl || null, drop: entry.drop || "",
-      sprite: getSpriteUrl(entry.k, entry.s), st: entry.st || []
+      sprite: getSpriteUrl(entry.k, entry.s), st: entry.st || [],
+      width: entry.width, height: entry.height
     };
   }
 
@@ -357,6 +470,37 @@
     incarnation: prepTree(INCARNATION_TREE),
     ether: prepTree(ETHER_TREE)
   };
+  const incarnationNeighbors = new Map(INCARNATION_TREE.nodes.map(n => [n.i, []]));
+  function connectIncarnationNodes(a, b) {
+    incarnationNeighbors.get(a).push(b);
+    incarnationNeighbors.get(b).push(a);
+  }
+  for (const [a, b] of INCARNATION_TREE.edges) connectIncarnationNodes(a, b);
+  // The export lists each Black Hole's local edge. Black Holes link to one another.
+  const blackHoles = INCARNATION_TREE.nodes.filter(n => n.t === "warp").map(n => n.i);
+  blackHoles.forEach((a, index) => {
+    for (const b of blackHoles.slice(index + 1)) connectIncarnationNodes(a, b);
+  });
+
+  function reachableIncarnation(allocated) {
+    const queue = INCARNATION_TREE.nodes.filter(n => n.t === "root" && allocated.has(n.i)).map(n => n.i);
+    const reachable = new Set(queue);
+    for (const id of queue) {
+      for (const next of incarnationNeighbors.get(id)) {
+        if (!allocated.has(next) || reachable.has(next)) continue;
+        reachable.add(next);
+        queue.push(next);
+      }
+    }
+    return reachable;
+  }
+
+  function canAllocateIncarnation(node, allocated) {
+    if (node.t === "root") return true;
+    const reachable = reachableIncarnation(allocated);
+    return incarnationNeighbors.get(node.i).some(id => reachable.has(id));
+  }
+
   const cams = {
     incarnation: { x: 0, y: 0, zoom: 0.3, inited: false },
     ether: { x: 0, y: 0, zoom: 0.4, inited: false }
@@ -510,7 +654,13 @@
   let tDrag = false, tMoved = false, tLX = 0, tLY = 0;
   const treeTip = document.getElementById("tree-hover-tip");
 
-  treeCanvas.addEventListener("mousedown", e => { tDrag = true; tMoved = false; tLX = e.clientX; tLY = e.clientY; });
+  treeCanvas.addEventListener("mousedown", e => {
+    if (e.button !== 0) return;
+    tDrag = true;
+    tMoved = false;
+    tLX = e.clientX;
+    tLY = e.clientY;
+  });
   window.addEventListener("mousemove", e => {
     if (activeView !== "view-tree") return;
     const rect = treeCanvas.getBoundingClientRect();
@@ -539,7 +689,9 @@
       }
       if (hit) {
         const isA = (state[treeMode] || []).includes(hit.i);
-        treeTip.innerHTML = `<strong style="color:${isA ? "#fbbf24" : "#fff"}">${hit.n || "Node"}</strong> <span class="muted">(${isA ? "Allocated" : "Click to allocate"})</span><br/>${(hit.e || []).map(x => `<div style="color:#93c5fd">• ${x}</div>`).join("")}`;
+        const canAllocate = treeMode !== "incarnation" || canAllocateIncarnation(hit, new Set(state.incarnation));
+        const action = isA ? "Allocated" : canAllocate ? "Click to allocate" : "Requires a connected path";
+        treeTip.innerHTML = `<strong style="color:${isA ? "#fbbf24" : "#fff"}">${hit.n || "Node"}</strong> <span class="muted">(${action})</span><br/>${(hit.e || []).map(x => `<div style="color:#93c5fd">• ${x}</div>`).join("")}`;
         treeTip.classList.add("visible");
         posTip(treeTip, e);
       } else {
@@ -553,10 +705,20 @@
   window.addEventListener("mouseup", e => {
     if (!tDrag) return;
     tDrag = false;
-    if (!tMoved && hoveredTreeNode) {
+    if (!tMoved && hoveredTreeNode && treeCanvas.contains(e.target)) {
       const arr = new Set(state[treeMode] || []);
-      if (arr.has(hoveredTreeNode.i)) arr.delete(hoveredTreeNode.i);
-      else arr.add(hoveredTreeNode.i);
+      const node = hoveredTreeNode;
+      if (arr.has(node.i)) {
+        const reachableBefore = treeMode === "incarnation" ? reachableIncarnation(arr).size : 0;
+        arr.delete(node.i);
+        if (treeMode === "incarnation" && reachableIncarnation(arr).size < reachableBefore - 1) {
+          treeTip.textContent = "Remove dependent nodes first.";
+          return;
+        }
+      } else {
+        if (treeMode === "incarnation" && !canAllocateIncarnation(node, arr)) return;
+        arr.add(node.i);
+      }
       state[treeMode] = Array.from(arr);
       saveState();
       recalcAll();
@@ -839,7 +1001,7 @@
       const it = state.gear[key];
       const rCls = it ? `r-${it.rarity}` : "r-empty";
       const img = it && it.sprite ? `<img src="${it.sprite}" alt="${it.name}" />` : "";
-      return `<button type="button" class="pd-slot ${rCls} ${inspectedKey === key ? "selected" : ""}" style="left:${pos.x}%;top:${pos.y}%;width:${pos.w}%;height:${pos.h}%;" data-key="${key}" data-label="${label}" data-fslot="${filterSlot}">${img}</button>`;
+      return `<button type="button" aria-label="${label}" class="pd-slot ${rCls} ${inspectedKey === key ? "selected" : ""}" style="left:${pos.x}%;top:${pos.y}%;width:${pos.w}%;height:${pos.h}%;" data-key="${key}" data-label="${label}" data-fslot="${filterSlot}">${img}</button>`;
     };
 
     for (const [k, lbl] of SLOT_KEYS) {
@@ -848,8 +1010,13 @@
     }
     RELIC_POS.forEach((p, i) => { pdHtml += makeBox(`relic:${i}`, `RELIC ${i + 1}`, p, "relic"); });
     POTION_POS.forEach((p, i) => { pdHtml += makeBox(`potion:${i}`, `POTION ${i + 1}`, p, "potion"); });
-    CHARM_SLOTS.forEach((g, i) => {
-      const w = g.cw * CHARM_GRID.cellW, h = g.ch * CHARM_GRID.cellH;
+    const charms = equippedCharms();
+    const occupied = charms.reduce((mask, charm) => mask | charm.mask, 0n);
+    CHARM_CELLS.forEach((g, i) => {
+      const item = state.gear[`charm:${i}`];
+      if (!item && (occupied & charmMask(g, { cw: 1, ch: 1 }))) return;
+      const size = item ? charmSize(item, i) : { cw: 1, ch: 1 };
+      const w = size.cw * CHARM_GRID.cellW, h = size.ch * CHARM_GRID.cellH;
       const pos = { x: CHARM_GRID.x0 + g.col * CHARM_GRID.cellW + w / 2, y: CHARM_GRID.y0 + g.row * CHARM_GRID.cellH + h / 2, w: w - 0.5, h: h - 0.5 };
       pdHtml += makeBox(`charm:${i}`, `CHARM ${i + 1}`, pos, "charm");
     });
@@ -881,8 +1048,6 @@
     const bindSlotEl = el => {
       const key = el.dataset.key, lbl = el.dataset.label, fslot = el.dataset.fslot;
       el.addEventListener("mouseenter", e => {
-        inspectedKey = key;
-        renderItemInspector(key, lbl);
         const it = state.gear[key];
         if (it) {
           const lines = (it.st && it.st.length)
@@ -897,6 +1062,11 @@
       el.addEventListener("mouseleave", () => globalTip.classList.remove("visible"));
       el.addEventListener("click", () => {
         globalTip.classList.remove("visible");
+        if (state.gear[key] && inspectedKey !== key) {
+          inspectedKey = key;
+          renderItemsView();
+          return;
+        }
         openPicker(key, lbl, fslot);
       });
       el.addEventListener("contextmenu", e => {
@@ -1057,17 +1227,33 @@
     }
 
     const isRelic = fslot === "relic";
-    let list = isRelic
+    const charmCandidates = fslot === "charm" ? Object.values(HS_ITEMS_DB)
+      .filter(({ metadata, hidden }) => metadata.type === "Charm" && !hidden)
+      .map(({ metadata: m, stats }) => ({
+        k: m.tkey, n: m.name, slot: "charm", r: m.rarity.toLowerCase(),
+        tier: m.tier, lvl: m.lvlreq, width: m.Width, height: m.Height, st: stats
+      })) : null;
+    const charmOccupied = charmCandidates
+      ? equippedCharms().filter(charm => charm.key !== key).reduce((mask, charm) => mask | charm.mask, 0n)
+      : 0n;
+    const list = isRelic
       ? FULL_RELICS.filter(r => !q || r.n.toLowerCase().includes(q) || (r.td || "").toLowerCase().includes(q))
-      : FULL_CATALOG.filter(it => {
-          const sm = fslot === "offhand" ? (it.slot === "offhand" || it.slot === "weapon") : it.slot === fslot;
+      : (charmCandidates || FULL_CATALOG).filter(it => {
+          if (charmCandidates) {
+            const mask = charmMask(CHARM_CELLS[Number(key.split(":")[1])], { cw: it.width, ch: it.height });
+            if (!mask || (mask & charmOccupied)) return false;
+          }
+          const slot = it.slot === "body"
+            ? ({ gloves: "gloves", boots: "boots", helm: "helm", belt: "belt", shield: "offhand" }[it.sub] || it.slot)
+            : it.slot;
+          const sm = fslot === "offhand" ? (slot === "offhand" || slot === "weapon") : slot === fslot;
           if (!sm) return false;
           if (pickerRarity && it.r !== pickerRarity) return false;
           if (q && !it.n.toLowerCase().includes(q)) return false;
           return true;
         });
 
-    const sliced = list.slice(0, 80);
+    const sliced = list;
     const baseCalc = !isRelic ? runCalc() : null;
     pickerGrid.innerHTML = sliced.map((e, idx) => {
       const sp = getSpriteUrl(e.k, e.s);
@@ -1090,10 +1276,13 @@
       `;
     }).join("");
 
+    if (!sliced.length) pickerGrid.textContent = "No compatible items found.";
     pickerGrid.querySelectorAll(".pick-card").forEach(b => {
       b.addEventListener("click", () => {
         state.gear[key] = catalogToItem(sliced[Number(b.dataset.pidx)], isRelic);
         delete state.rolls[key];
+        delete state.stars[key];
+        delete state.sockets[key];
         inspectedKey = key;
         saveState();
         pickerModal.classList.remove("open");
@@ -1172,6 +1361,62 @@
     };
   }
 
+  function combatBuffs(equipped) {
+    const cls = CLASS_TREES[state.classId];
+    const buffs = [];
+    const buildBuff = (id, meta, level, source) => {
+      if (!meta.tags?.includes("Buff") && !meta.tags?.includes("Aura") && meta.id !== "unholyForm") return;
+      const stats = meta.effects.flatMap(effect => {
+        const sid = BUFF_STATS[effect.desc.trim().toLowerCase()];
+        if (!sid || effect.mark !== "%") return [];
+        const value = Number(effect.startingValue) + (level - 1) * Number(effect.perLevelValue ?? 0);
+        return Number.isFinite(value) ? [{ sid, value }] : [];
+      });
+      if (stats.length) buffs.push({ id, name: meta.display, source, stats });
+    };
+    for (const node of cls?.nodes || []) {
+      const meta = SKILLS_META_BY_ID[node.key];
+      const level = Number(state.skills[node.i]) || 0;
+      if (meta && level > 0) buildBuff(`skill:${meta.id}`, meta, level, cls.name);
+    }
+    for (const { overrideKey, item } of equipped) {
+      (item.st || []).forEach((stat, index) => {
+        if (!stat.spell) return;
+        const roll = getRoll("", overrideKey, index, stat);
+        const grantsSkill = stat.sid === "grant_spell";
+        const triggersSkill = stat.sid?.startsWith("chance_when_") || stat.sid === "chance_after_each_kill";
+        if ((!grantsSkill && !triggersSkill) || !(roll > 0)) return;
+        const meta = SKILLS_META_BY_ID[stat.spell] || Object.values(SKILLS_META_BY_ID)
+          .find(skill => skill.display.toLowerCase() === stat.spell.toLowerCase());
+        const procLevel = stat.min2 == null ? 0 : Math.round((stat.min2 + (stat.max2 ?? stat.min2)) / 2);
+        const level = grantsSkill ? roll : procLevel;
+        if (meta && level > 0) buildBuff(`item:${overrideKey}:${item.k}:${meta.id}`, meta, level, item.name);
+      });
+    }
+    return buffs;
+  }
+
+  function renderCombatBuffs(buffs) {
+    const box = document.getElementById("combat-buffs");
+    box.replaceChildren();
+    if (!buffs.length) box.textContent = "No supported combat buffs available for this build.";
+    for (const buff of buffs) {
+      const label = document.createElement("label");
+      label.className = "cfg-chk";
+      const check = document.createElement("input");
+      check.type = "checkbox";
+      check.checked = !!state.config.activeBuffs?.[buff.id];
+      check.addEventListener("change", () => {
+        state.config.activeBuffs ||= {};
+        state.config.activeBuffs[buff.id] = check.checked;
+        saveState();
+        recalcAll();
+      });
+      label.append(check, document.createTextNode(` ${buff.name} · ${buff.source}`));
+      box.append(label);
+    }
+  }
+
   function runCalc(overrideSwap = null) {
     const equipped = [];
     for (const [k] of SLOT_KEYS) {
@@ -1180,18 +1425,27 @@
         equipped.push({ overrideKey: key, item: state.gear[key] || { rarity: "empty", st: [] } });
       }
     }
-    CHARM_SLOTS.forEach((_, i) => {
+    CHARM_CELLS.forEach((_, i) => {
       const key = `charm:${i}`;
-      if (state.gear[key]) equipped.push({ overrideKey: key, item: state.gear[key] });
+      if (state.gear[key] || overrideSwap?.overrideKey === key) {
+        equipped.push({ overrideKey: key, item: state.gear[key] || overrideSwap.item });
+      }
     });
     const relics = [0, 1, 2, 3, 4].map(i => state.gear[`relic:${i}`]).filter(Boolean);
 
+    const buffItems = equipped.map(entry => entry.overrideKey === overrideSwap?.overrideKey
+      ? { ...entry, item: overrideSwap.item } : entry);
+    const buffs = combatBuffs(buffItems);
+    if (!overrideSwap) renderCombatBuffs(buffs);
     return window.PoBEngine.compute({
       stageId: state.level >= 90 ? "gear-5" : (state.level >= 40 ? "gear-3" : "gear-1"),
       equipped,
       relics,
       diffPenalty: state.diffPenalty,
       config: state.config,
+      characterLevel: state.level,
+      attributes: state.attributes,
+      buffs: buffs.filter(buff => state.config.activeBuffs?.[buff.id]),
       mainSkillInfo: resolveMainSkillInfo(),
       overrideSwap,
       getRollFn: getRoll,
@@ -1202,6 +1456,13 @@
   }
 
   function recalcAll() {
+    const spent = ATTRIBUTES.reduce((sum, attr) => sum + (state.attributes[attr] || 0), 0);
+    document.getElementById("attribute-points-left").textContent = `${ATTRIBUTE_BUDGET - spent} / ${ATTRIBUTE_BUDGET} points left`;
+    document.querySelectorAll("[data-attribute]").forEach(input => {
+      const current = state.attributes[input.dataset.attribute] || 0;
+      input.value = current;
+      input.max = ATTRIBUTE_BUDGET - spent + current;
+    });
     const t = runCalc();
     const spentSk = Object.values(state.skills).reduce((a, b) => a + b, 0);
     document.getElementById("top-skill-pts").textContent = `Skills: ${spentSk} / ${Math.min(100, state.level)}`;
@@ -1254,8 +1515,8 @@
       { title: `Skill Hit Damage — ${t.skillName}`, cls: "c-off", rows: [
         ["Main Skill (Effective Lv)", `${t.skillName} (Lv ${t.skillEffLvl})`, false, ["all_skills_flat", "all_skills_flat_class", "physical_skills_flat"], t.skillSources],
         ["Skill Multiplier / Synergy", `${t.skillMultPct}% / +${t.synergyBonusPct}%`, false, [], t.skillSources],
-        ["Average Hit Damage", fmtCompact(t.avgHit), false, ["attack_dmg_base", "enhanced_dmg_percent", "attack_dmg_percent", "additive_physical_dmg_flat", "cond_bonus"], t.skillSources],
-        ["Estimated Skill DPS", fmtCompact(t.estDps), false, ["attack_dmg_base", "enhanced_dmg_percent", "attack_dmg_percent", "additive_physical_dmg_flat", "cond_bonus"], t.skillSources],
+        ["Average Hit Damage", fmtCompact(t.avgHit), false, ["attack_dmg_base", "enhanced_dmg_percent", "attack_dmg_percent", "additive_physical_dmg_flat", "combat_damage_percent", "cond_bonus"], t.skillSources],
+        ["Estimated Skill DPS", fmtCompact(t.estDps), false, ["attack_dmg_base", "enhanced_dmg_percent", "attack_dmg_percent", "additive_physical_dmg_flat", "combat_damage_percent", "cond_bonus"], t.skillSources],
         ["Enhanced Damage %", `+${t.ed}%`, t.ed === 0, ["enhanced_dmg_percent", "physical_dmg_percent", "physical_skill_dmg_percent"]],
         ["Attack Damage %", `+${t.attackDmgPct}%`, t.attackDmgPct === 0, ["attack_dmg_percent"]],
         ["Additive Physical", r("additive_physical_dmg_flat"), r("additive_physical_dmg_flat") === 0, ["additive_physical_dmg_flat"]],
@@ -1664,6 +1925,15 @@
     });
   });
 
+  document.querySelectorAll("[data-attribute]").forEach(input => {
+    input.addEventListener("change", () => {
+      const attr = input.dataset.attribute;
+      state.attributes[attr] = Math.max(0, Math.min(Number(input.max), Math.floor(Number(input.value) || 0)));
+      saveState();
+      recalcAll();
+    });
+  });
+
   // Tree bottom controls
   document.getElementById("tree-reset-btn").addEventListener("click", () => { state[treeMode] = []; saveState(); recalcAll(); drawTree(); });
   document.getElementById("tree-center-btn").addEventListener("click", () => centerTreeCamera());
@@ -1681,6 +1951,17 @@
   // Skills & Items buttons
   document.getElementById("skills-reset-btn").addEventListener("click", () => { state.skills = {}; state.subskills = {}; saveState(); populateMainSkillSelect(); recalcAll(); renderSkillsView(); });
   document.getElementById("items-clear-all").addEventListener("click", () => { state.gear = {}; state.rolls = {}; state.stars = {}; state.sockets = {}; state.augment = null; saveState(); recalcAll(); renderItemsView(); });
+  document.getElementById("btn-organize-charms").addEventListener("click", () => {
+    const changed = organizeCharms();
+    if (changed) {
+      saveState();
+      recalcAll();
+      renderItemsView();
+    }
+    document.getElementById("charm-layout-status").textContent = changed
+      ? "Charms organized." : "No better layout found.";
+  });
+
   document.getElementById("btn-pick-augment").addEventListener("click", () => openPicker("augment", "Augment", "augment"));
 
   // Picker modal
@@ -1782,12 +2063,12 @@
         } else {
           const r = await fetch("https://api.github.com/repos/andreoluiz/hero_siege_building/releases/latest");
           if (r.status === 404) {
-            res = { ok: true, current: "1.3.0", latest: "1.3.0", hasUpdate: false, noReleaseYet: true };
+            res = { ok: true, current: "1.4.0", latest: "1.4.0", hasUpdate: false, noReleaseYet: true };
           } else {
             const rel = await r.json();
-            const latest = String(rel.tag_name || "1.3.0").replace(/^v/i, "");
+            const latest = String(rel.tag_name || "1.4.0").replace(/^v/i, "");
             const exe = (rel.assets || []).find(a => /\.exe$/i.test(a.name));
-            res = { ok: true, current: "1.3.0", latest, hasUpdate: latest !== "1.3.0", releaseUrl: rel.html_url, downloadUrl: exe?.browser_download_url, filename: exe?.name };
+            res = { ok: true, current: "1.4.0", latest, hasUpdate: latest !== "1.4.0", releaseUrl: rel.html_url, downloadUrl: exe?.browser_download_url, filename: exe?.name };
           }
         }
 
@@ -1795,14 +2076,31 @@
           msgEl.textContent = `⚠️ Erro ao checar: ${res.error || "sem conexão"}`;
         } else if (res.hasUpdate) {
           msgEl.className = "update-msg ready";
-          msgEl.innerHTML = `✨ Nova versão v${res.latest} disponível!<button type="button" class="btn-install-update">⬇️ Baixar e Atualizar</button>`;
-          msgEl.querySelector(".btn-install-update").addEventListener("click", async e => {
+          msgEl.innerHTML = `✨ Nova versão v${res.latest} disponível!<button type="button" class="btn-install-update"></button>`;
+          const updateButton = msgEl.querySelector(".btn-install-update");
+          updateButton.textContent = window.hsUpdater && res.downloadUrl ? "⬇️ Baixar e Atualizar" : "Ver versões no GitHub";
+          updateButton.addEventListener("click", async e => {
             const b = e.currentTarget;
             if (window.hsUpdater && res.downloadUrl) {
               b.disabled = true;
               b.textContent = "Baixando 0%...";
-              window.hsUpdater.onProgress(pct => { b.textContent = `Baixando ${pct}%...`; });
-              await window.hsUpdater.downloadAndInstall(res.downloadUrl, res.filename);
+              const removeProgressListener = window.hsUpdater.onProgress(pct => { b.textContent = `Baixando ${pct}%...`; });
+              try {
+                const result = await window.hsUpdater.downloadAndInstall();
+                msgEl.textContent = result.ok
+                  ? "Instalador aberto. Confirme a instalação e reabra o aplicativo."
+                  : `Pacote baixado. Abra o arquivo manualmente: ${result.dest}`;
+              } catch (err) {
+                b.textContent = "Tentar baixar novamente";
+                b.disabled = false;
+                const status = document.createElement("span");
+                status.textContent = ` Erro ao baixar: ${err.message}`;
+                msgEl.querySelector(".update-error")?.remove();
+                status.className = "update-error";
+                msgEl.append(status);
+              } finally {
+                removeProgressListener();
+              }
             } else if (window.hsUpdater && res.releaseUrl) {
               window.hsUpdater.openExternal(res.releaseUrl);
             } else if (res.releaseUrl) {

@@ -20,17 +20,15 @@ window.ENEMY_PRESETS = {
 window.PoBEngine = (function () {
   function compute({
     stageId, equipped, relics, diffPenalty, config, mainSkillInfo,
-    overrideSwap, getRollFn, hasRangeFn, getStarsFn, getSocketsFn
+    overrideSwap, getRollFn, hasRangeFn, getStarsFn, getSocketsFn,
+    characterLevel = 100, attributes = {}, buffs = []
   }) {
     const cfg = Object.assign({
       enemyType: "boss",
-      unholyForm: true,
-      chainRipDr: true,
-      coffeeMug: false,
-      lowLife: false,
       enemyBleeding: true,
       enemyStunned: false,
       enemyFrozen: false,
+      enemyFrostbitten: false,
       enemyPoisoned: false,
       enemyBurning: false,
       enemyArmorBreak: true
@@ -40,10 +38,7 @@ window.PoBEngine = (function () {
       ? window.getIncarnationBonuses()
       : { str: 0, vit: 0, life: 0, allRes: 0, resCap: 75, ias: 0, moveSpeed: 0, lifeSteal: 0, physDmg: 0, crit: 0, critDmg: 0, armor: 0, dr: 0, points: 0 };
 
-    let charLvl = 100, baseStr = 200, baseVit = 200;
-    if (stageId === "gear-1") { charLvl = 20; baseStr = 55; baseVit = 25; }
-    else if (stageId === "gear-2") { charLvl = 40; baseStr = 95; baseVit = 65; }
-    else if (stageId === "gear-5") { charLvl = 100; baseStr = 400; baseVit = 0; }
+    const charLvl = characterLevel;
 
     const raw = {};
     const sources = {};
@@ -56,11 +51,10 @@ window.PoBEngine = (function () {
     };
 
     // Base do personagem
-    add("strength_flat", baseStr, "Base", `Attributes (Lv ${charLvl})`);
-    add("vitality_flat", baseVit, "Base", `Attributes (Lv ${charLvl})`);
-    add("dexterity_flat", 15, "Base", "Base Character");
-    add("intelligence_flat", 15, "Base", "Base Character");
-    add("energy_flat", 15, "Base", "Base Character");
+    for (const attr of ["strength", "dexterity", "intelligence", "vitality", "energy"]) {
+      if (attr !== "strength" && attr !== "vitality") add(`${attr}_flat`, 15, "Base", "Base Character");
+      add(`${attr}_flat`, attributes[attr] || 0, "Build", "Allocated Attribute Points");
+    }
     add("life_flat", 1000, "Base", "Base Life");
     add("mana_flat", 180, "Base", "Base Mana");
     add("defense_base", 120, "Base", "Base Armor");
@@ -156,21 +150,8 @@ window.PoBEngine = (function () {
       }
     }
 
-    // 3. Buffs de Combate da Aba Configuration
-    if (cfg.unholyForm) {
-      const skBoost = 1 + (g("all_skills_flat") + g("all_skills_flat_class") + g("physical_skills_flat")) * 0.04;
-      add("enhanced_dmg_percent", Math.round(140 * skBoost), "Config", "Unholy Form / Class Buff");
-      add("attack_speed_percent", Math.round(35 * skBoost), "Config", "Unholy Form / Rage");
-      add("life_stolen_per_hit_percent", 4, "Config", "Hunger For Blood / Sustain");
-    }
-    if (cfg.chainRipDr) {
-      add("reduced_physical_dmg_taken_percent", 15, "Config", "Chain Rip / Boss DR");
-    }
-    if (cfg.coffeeMug) {
-      add("movement_speed_percent", 25, "Config", "Coffee Mug Flask");
-    }
-    if (cfg.lowLife) {
-      add("attack_speed_percent", 20, "Config", "Low Life (<40% HP)");
+    for (const buff of buffs) {
+      for (const { sid, value } of buff.stats) add(sid, value, "Buff", `${buff.name} · ${buff.source}`);
     }
 
     function getSources(sids, extraRows = []) {
@@ -276,28 +257,24 @@ window.PoBEngine = (function () {
       }
     }
 
-    // Condições do inimigo (Configuration -> For Effective DPS)
-    let condBonusPct = 0;
-    if (cfg.enemyBleeding) {
-      const v = g("extra_dmg_to_bleeding_percent") + g("extra_physical_dmg_to_bleeding_percent");
-      if (v > 0) { condBonusPct += v; add("cond_bonus", v, "Config", "Enemy Bleeding"); }
+    const conditions = [
+      ["enemyBleeding", "Bleeding", "extra_dmg_to_bleeding_percent"],
+      ["enemyBleeding", "Bleeding", "extra_physical_dmg_to_bleeding_percent", "Physical"],
+      ["enemyStunned", "Stunned", "extra_dmg_to_stunned_percent"],
+      ["enemyFrozen", "Deep Frozen", "extra_dmg_to_deep_frozen_percent"],
+      ["enemyFrostbitten", "Frostbitten", "extra_cold_dmg_to_frostbitten_percent", "Cold"],
+      ["enemyPoisoned", "Poisoned", "extra_dmg_to_poisoned_percent"],
+      ["enemyPoisoned", "Poisoned", "extra_poison_dmg_to_poisoned_percent", "Poison"],
+      ["enemyBurning", "Burning", "extra_dmg_to_burning_percent"],
+      ["enemyBurning", "Burning", "extra_fire_dmg_to_burning_percent", "Fire"]
+    ];
+    for (const [flag, condition, stat, damageType] of conditions) {
+      if (!cfg[flag] || (damageType && damageType.toLowerCase() !== skillDmgType.toLowerCase())) continue;
+      for (const source of sources[stat] || []) {
+        add("cond_bonus", source.value, source.source, `${source.name} · Enemy ${condition}`);
+      }
     }
-    if (cfg.enemyStunned) {
-      const v = g("extra_dmg_to_stunned_percent");
-      if (v > 0) { condBonusPct += v; add("cond_bonus", v, "Config", "Enemy Stunned"); }
-    }
-    if (cfg.enemyFrozen) {
-      const v = g("extra_dmg_to_deep_frozen_percent") + g("extra_cold_dmg_to_frostbitten_percent");
-      if (v > 0) { condBonusPct += v; add("cond_bonus", v, "Config", "Enemy Frozen"); }
-    }
-    if (cfg.enemyPoisoned) {
-      const v = g("extra_dmg_to_poisoned_percent") + g("extra_poison_dmg_to_poisoned_percent");
-      if (v > 0) { condBonusPct += v; add("cond_bonus", v, "Config", "Enemy Poisoned"); }
-    }
-    if (cfg.enemyBurning) {
-      const v = g("extra_dmg_to_burning_percent") + g("extra_fire_dmg_to_burning_percent");
-      if (v > 0) { condBonusPct += v; add("cond_bonus", v, "Config", "Enemy Burning"); }
-    }
+    const condBonusPct = g("cond_bonus") + g("combat_damage_percent");
 
     // Defesa do Inimigo (Enemy Preset)
     const enemy = window.ENEMY_PRESETS[cfg.enemyType] || window.ENEMY_PRESETS.boss;
