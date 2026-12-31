@@ -159,6 +159,7 @@ window.PoBEngine = (function () {
     if (sid.includes("_skills_flat") || sid === "all_skills_flat" || sid === "all_skills_flat_class") return false;
     if (sid === "attack_dmg_base" || sid === "attacks_per_second_base" || sid === "socketed_flat" || sid === "tinkered_socket") return false;
     if (sid === "critical_strike_chance_percent" || sid === "crit_chance_percent" || sid === "spell_crit_chance_percent") return false;
+    if (sid === "enhanced_defense_percent" || sid === "life_stolen_per_hit_percent" || sid === "life_steal_percent" || sid === "mana_stolen_per_hit_percent" || sid === "mana_steal_percent") return false;
     if (sid === "projectile_speed_flat" || sid === "projectile_speed_percent" || sid === "explosion_area_of_effect_percent" || sid === "spell_aoe_radius_percent") return false;
     if (sid === "skill_movement_diminish_percent" || sid === "crushing_blow_stacks_flat" || sid === "grant_spell" || sid === "grant_aura") return false;
     if (sid.startsWith("chance_when_") || sid.startsWith("chance_after_") || sid.endsWith("_none")) return false;
@@ -911,6 +912,7 @@ window.PoBEngine = (function () {
     let avgHitBeforeDef = 0;
     let avgHitAfterDef = 0;
     let effTargetMitPct = 0;
+    let dpsBreakdown = null;
 
     const doubleDmgChance = Math.min(100, Math.max(0, Math.round(g("double_damage_chance_percent") * 10) / 10));
     const multicastChance = Math.min(100, Math.max(0, Math.round(g("multicast_chance_percent") * 10) / 10));
@@ -948,19 +950,29 @@ window.PoBEngine = (function () {
 
       // Fórmula S10: (Base Weapon * (1 + ED%) + Flat Phys + Skill Flat) * AttackDmg * SkillMult * Synergy * Subtree * STR * Crit * Deadly * Cond * DoubleDmg
       const basePhysWithEd = weaponAvg * (1 + ed / 100) + flatPhys + skillFlatDmg;
+      const attackDmgTotal = attackDmgPct + orbitalDamagePct + tagDamagePct;
+      const strMult = 1 + totalStr * 0.008;
+      const deadlyMult = 1 + Math.min(1, deadlyChance / 100) * (deadlyDmg / 100);
       avgHitBeforeDef =
         basePhysWithEd *
         (skillMultPct / 100) *
         (1 + synergyBonusPct / 100) *
         (1 + subtreeDmgPct / 100) *
-        (1 + (attackDmgPct + orbitalDamagePct + tagDamagePct) / 100) *
+        (1 + attackDmgTotal / 100) *
         (1 + condBonusPct / 100) *
-        (1 + totalStr * 0.008) *
+        strMult *
         critMult *
-        (1 + Math.min(1, deadlyChance / 100) * (deadlyDmg / 100)) *
+        deadlyMult *
         doubleDmgMult *
         totalDmgDealtMult;
       avgHitAfterDef = avgHitBeforeDef * (1 - effPhysMit);
+      dpsBreakdown = {
+        isPhysical: true, weaponAvgBase, weaponAvg, ed, flatPhys, skillFlatDmg, baseWithEd: basePhysWithEd,
+        incBucketPct: attackDmgTotal, condBonusPct, skillMultPct, synergyBonusPct, subtreeDmgPct,
+        attrLabel: "STR", attrMult: strMult, critMult, deadlyMult, doubleDmgMult, totalDmgDealtMult,
+        multicastMult, summonMult: summonDmgMult * summonRateMult * summonCountMult,
+        mitPct: effTargetMitPct, hitsPerUse, rate
+      };
     } else {
       const elemKey = skillDmgType.toLowerCase();
       const elemPct = g(`${elemKey}_skill_dmg_percent`) + g("magic_skill_dmg_percent") + convMagicDmgPct + (convElemByType[elemKey] || 0) + convResDmgPct;
@@ -970,18 +982,28 @@ window.PoBEngine = (function () {
       const effEnemyRes = Math.max(-50, baseTargetRes - enemyPen);
       effTargetMitPct = Math.round(effEnemyRes * 10) / 10;
 
+      const baseElem = (skillHasFlatDamage ? skillFlatDmg : 60) + elemFlat;
+      const elemIncTotal = elemPct + orbitalDamagePct + tagDamagePct;
+      const intMult = 1 + totalInt * 0.009;
       avgHitBeforeDef =
-        ((skillHasFlatDamage ? skillFlatDmg : 60) + elemFlat) *
+        baseElem *
         (skillMultPct / 100) *
         (1 + synergyBonusPct / 100) *
         (1 + subtreeDmgPct / 100) *
-        (1 + (elemPct + orbitalDamagePct + tagDamagePct) / 100) *
+        (1 + elemIncTotal / 100) *
         (1 + condBonusPct / 100) *
-        (1 + totalInt * 0.009) *
+        intMult *
         critMult *
         doubleDmgMult *
         totalDmgDealtMult;
       avgHitAfterDef = avgHitBeforeDef * (1 - effEnemyRes / 100);
+      dpsBreakdown = {
+        isPhysical: false, elemKey, baseFlat: skillHasFlatDamage ? skillFlatDmg : 60, elemFlat, baseWithEd: baseElem,
+        incBucketPct: elemIncTotal, condBonusPct, skillMultPct, synergyBonusPct, subtreeDmgPct,
+        attrLabel: "INT", attrMult: intMult, critMult, deadlyMult: 1, doubleDmgMult, totalDmgDealtMult,
+        multicastMult, summonMult: summonDmgMult * summonRateMult * summonCountMult,
+        mitPct: effTargetMitPct, hitsPerUse, rate
+      };
     }
 
     const dpsAvailable = Boolean(skillDamageKnown);
@@ -1083,7 +1105,7 @@ window.PoBEngine = (function () {
       hitsPerUse, hitsPerUseSource, projectilesEmitted, dpsCoverage,
       avgHitBeforeDef: avgHitBeforeDefRounded,
       avgHit: avgHitRounded,
-      estDps, estDotDps, dotType, summonDpsMult,
+      estDps, estDotDps, dotType, summonDpsMult, dpsBreakdown,
       convMagicDmgPct, convElemByType, convResDmgPct,
       rateSource, effCooldown, baseCooldown,
       critEligible, critCapPct: CRIT_CAP_PCT, rawCrit, effCritChance, effCritDmg,

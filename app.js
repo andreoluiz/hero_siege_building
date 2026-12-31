@@ -835,8 +835,13 @@
   }
 
   function fmtCompact(n) {
-    if (n >= 1e6) return (n / 1e6).toFixed(2) + "M";
-    if (n >= 1e3) return (n / 1e3).toFixed(1) + "k";
+    if (!Number.isFinite(n)) return "0";
+    const sign = n < 0 ? "-" : "";
+    const abs = Math.abs(n);
+    if (abs >= 1e12) return sign + (abs / 1e12).toFixed(2) + "T";
+    if (abs >= 1e9) return sign + (abs / 1e9).toFixed(2) + "B";
+    if (abs >= 1e6) return sign + (abs / 1e6).toFixed(2) + "M";
+    if (abs >= 1e3) return sign + (abs / 1e3).toFixed(1) + "k";
     return String(n);
   }
 
@@ -2042,9 +2047,12 @@
     if (sockSt) {
       minS = Math.max(0, Math.min(6, Number(sockSt.min1) || 0));
       maxS = Math.max(minS, Math.min(6, Number(sockSt.max1 ?? sockSt.min1) || 0));
-    } else if (key === "slot:weapon" || key === "slot:offhand" || key === "slot:body" || key === "slot:helm") {
+    } else if (key === "slot:weapon") {
       minS = 0;
-      maxS = 3;
+      maxS = 6;
+    } else if (key === "slot:offhand" || key === "slot:body" || key === "slot:helm") {
+      minS = 0;
+      maxS = 4;
     }
     const tinkeredCount = (starModsArr || []).filter(m => m && m.modId === "sc_tinkered_socket").length;
     if (tinkeredCount > 0) {
@@ -2105,8 +2113,19 @@
           : baseVal;
         const starMark = effVal !== baseVal ? ` <span style="color:var(--gold);font-size:10px;">★</span>` : "";
         const rng = hasRange(st);
+        const isEditableNum = Boolean(st.sid && !st.sid.endsWith("_none") && !st.sid.startsWith("chance_") && st.sid !== "grant_spell" && st.sid !== "grant_aura");
         const step = Number.isInteger(st.min1) && Number.isInteger(st.max1) ? 1 : it.rareJewelleryBase ? "any" : 0.1;
-        if (!rng) return `<li class="roll-row">• ${formatStatLine(st, effVal)}${starMark}</li>`;
+        if (!rng) {
+          if (!isEditableNum) return `<li class="roll-row">• ${formatStatLine(st, effVal)}${starMark}</li>`;
+          return `
+            <li class="roll-row roll-fixed-edit" data-ridx="${idx}">
+              <div class="roll-top">
+                <span class="r-txt">• ${formatStatLine(st, effVal)}${starMark}</span>
+                <input type="number" step="any" class="roll-num-input" data-ridx="${idx}" value="${effVal}" title="Digite o valor exato do item no jogo" />
+              </div>
+            </li>
+          `;
+        }
         return `
           <li class="roll-row ranged" data-ridx="${idx}">
             <div class="roll-top">
@@ -2114,8 +2133,8 @@
               <span class="roll-rng">🎛️ ${st.min1}–${st.max1}</span>
             </div>
             <div class="roll-slider-box">
-              <input type="range" class="roll-slider" min="${st.min1}" max="${st.max1}" step="${step}" value="${baseVal}" data-ridx="${idx}" />
-              <span class="roll-rng r-val">${effVal}</span>
+              <input type="range" class="roll-slider" min="${st.min1}" max="${st.max1}" step="${step}" value="${Math.max(st.min1, Math.min(st.max1, baseVal))}" data-ridx="${idx}" />
+              <input type="number" step="any" class="roll-num-input r-val" data-ridx="${idx}" value="${effVal}" title="Digite o valor exato do item no jogo" />
             </div>
           </li>
         `;
@@ -2250,7 +2269,9 @@
     `;
 
     box.querySelectorAll(".roll-row.ranged").forEach(li => {
-      li.addEventListener("click", e => { if (!e.target.classList.contains("roll-slider")) li.classList.toggle("open"); });
+      li.addEventListener("click", e => {
+        if (!e.target.classList.contains("roll-slider") && !e.target.classList.contains("roll-num-input")) li.classList.toggle("open");
+      });
     });
     box.querySelectorAll(".roll-slider").forEach(sl => {
       sl.addEventListener("input", () => {
@@ -2264,7 +2285,32 @@
           : v;
         const sMark = effV !== v ? ` <span style="color:var(--gold);font-size:10px;">★</span>` : "";
         li.querySelector(".r-txt").innerHTML = `• ${formatStatLine(it.st[idx], effV)}${sMark}`;
-        li.querySelector(".r-val").textContent = effV;
+        const numEl = li.querySelector(".roll-num-input");
+        if (numEl) numEl.value = effV;
+        recalcAll();
+      });
+    });
+    box.querySelectorAll(".roll-num-input").forEach(inp => {
+      inp.addEventListener("click", e => e.stopPropagation());
+      inp.addEventListener("input", () => {
+        const idx = Number(inp.dataset.ridx);
+        const typed = parseFloat(inp.value);
+        if (!Number.isFinite(typed)) return;
+        const stObj = it.st[idx];
+        const scalable = isEquip && curStars > 0 && it.rarity !== "runeword" && window.PoBEngine?.isStarScalableStat?.(stObj);
+        const storedBase = scalable ? (typed / (1 + curStars * 0.03)) : typed;
+        if (!state.rolls[key]) state.rolls[key] = {};
+        state.rolls[key][idx] = storedBase;
+        saveState();
+        const li = inp.closest(".roll-row");
+        const effV = isEquip && window.PoBEngine?.applyStarScaling
+          ? window.PoBEngine.applyStarScaling(stObj, storedBase, curStars, it.rarity)
+          : storedBase;
+        const sMark = scalable ? ` <span style="color:var(--gold);font-size:10px;">★</span>` : "";
+        const txtEl = li?.querySelector(".r-txt");
+        if (txtEl) txtEl.innerHTML = `• ${formatStatLine(stObj, effV)}${sMark}`;
+        const slEl = li?.querySelector(".roll-slider");
+        if (slEl && hasRange(stObj)) slEl.value = Math.max(stObj.min1, Math.min(stObj.max1, storedBase));
         recalcAll();
       });
     });
@@ -4256,22 +4302,90 @@
     const unpinCalcTip = () => {
       document.querySelectorAll(".calc-row.pinned-row").forEach(r => r.classList.remove("pinned-row"));
       window._pinnedCalcRowEl = null;
-      globalTip.classList.remove("pinned", "visible");
+      globalTip.classList.remove("pinned", "visible", "calc-tip-wide");
       globalTip.style.borderColor = "#8a642c";
+    };
+    const estimateSourceFlatDps = (s, bd, targetTotal) => {
+      if (!bd || !targetTotal || !Number.isFinite(Number(s.value))) return null;
+      const v = Number(s.value);
+      if (v === 0) return null;
+      if (bd.isPhysical) {
+        if (s.sid === "attack_dmg_base" && bd.weaponAvgBase > 0 && bd.baseWithEd > 0) {
+          const share = (v * (1 + bd.ed / 100)) / bd.baseWithEd;
+          return Math.round(targetTotal * share);
+        }
+        if ((s.sid === "enhanced_dmg_percent" || s.sid === "physical_dmg_percent" || s.sid === "physical_skill_dmg_percent") && bd.baseWithEd > 0) {
+          const share = (bd.weaponAvg * (v / 100)) / bd.baseWithEd;
+          return Math.round(targetTotal * share);
+        }
+        if ((s.sid === "additive_physical_dmg_flat" || s.sid === "physical_dmg_flat") && bd.baseWithEd > 0) {
+          return Math.round(targetTotal * (v / bd.baseWithEd));
+        }
+      } else {
+        if (s.sid && s.sid.endsWith("_flat") && bd.baseWithEd > 0) {
+          return Math.round(targetTotal * (v / bd.baseWithEd));
+        }
+      }
+      if (s.sid === "attack_dmg_percent" || (s.sid && s.sid.endsWith("_skill_dmg_percent"))) {
+        const denom = 1 + bd.incBucketPct / 100;
+        if (denom > 0) return Math.round(targetTotal * ((v / 100) / denom));
+      }
+      if (s.sid === "cond_bonus" || s.sid === "combat_damage_percent") {
+        const denom = 1 + bd.condBonusPct / 100;
+        if (denom > 0) return Math.round(targetTotal * ((v / 100) / denom));
+      }
+      if (s.source === "Synergy") {
+        const denom = 1 + bd.synergyBonusPct / 100;
+        if (denom > 0) return Math.round(targetTotal * ((v / 100) / denom));
+      }
+      return null;
+    };
+    const buildFormulaSummaryHtml = (info) => {
+      const bd = t.dpsBreakdown;
+      if (!bd || !t.dpsAvailable) return "";
+      const isDpsRow = info.label === T("calcs.directDps") || info.label === T("calcs.beforeDef") || info.label === T("calcs.afterDef");
+      if (!isDpsRow) return "";
+      const baseLine = bd.isPhysical
+        ? `<span class="pf-lbl">Base:</span> Weapon ${fmtCompact(Math.round(bd.weaponAvg))} × ED (×${(1 + bd.ed / 100).toFixed(2)}) + Flat ${fmtCompact(Math.round(bd.flatPhys + bd.skillFlatDmg))} = <span class="pf-eq">${fmtCompact(Math.round(bd.baseWithEd))}</span>`
+        : `<span class="pf-lbl">Base:</span> Skill ${fmtCompact(Math.round(bd.baseFlat))} + Flat ${fmtCompact(Math.round(bd.elemFlat))} = <span class="pf-eq">${fmtCompact(Math.round(bd.baseWithEd))}</span>`;
+      const multParts = [
+        `Skill ${(bd.skillMultPct / 100).toFixed(2)}×`,
+        bd.synergyBonusPct ? `Synergy ${(1 + bd.synergyBonusPct / 100).toFixed(2)}×` : null,
+        bd.subtreeDmgPct ? `Pentagram ${(1 + bd.subtreeDmgPct / 100).toFixed(2)}×` : null,
+        bd.incBucketPct ? `Inc Dmg ${(1 + bd.incBucketPct / 100).toFixed(2)}×` : null,
+        bd.condBonusPct ? `Extra Dmg ${(1 + bd.condBonusPct / 100).toFixed(2)}×` : null,
+        `${bd.attrLabel} ${bd.attrMult.toFixed(2)}×`,
+        bd.critMult > 1 ? `Crit ${bd.critMult.toFixed(2)}×` : null,
+        bd.deadlyMult > 1 ? `Deadly ${bd.deadlyMult.toFixed(2)}×` : null,
+        bd.doubleDmgMult > 1 ? `Double ${bd.doubleDmgMult.toFixed(2)}×` : null,
+        bd.totalDmgDealtMult !== 1 ? `Wargod ${bd.totalDmgDealtMult.toFixed(2)}×` : null
+      ].filter(Boolean).join(" · ");
+      const hitLine = `<span class="pf-lbl">Hit:</span> ${fmtCompact(t.avgHitBeforeDef)} (before def) → Def ${bd.mitPct}% → <span class="pf-eq">${fmtCompact(t.avgHit)}</span>`;
+      const dpsLine = `<span class="pf-lbl">Direct DPS:</span> ${fmtCompact(t.avgHit)} × ${bd.hitsPerUse} hit × ${bd.rate.toFixed(2)}/s${bd.multicastMult > 1 ? ` × Multicast ${bd.multicastMult.toFixed(2)}×` : ""}${bd.summonMult > 1 ? ` × Summon ${bd.summonMult.toFixed(2)}×` : ""} = <span class="pf-eq">${fmtCompact(t.estDps)}</span>`;
+      return `<div class="pob-formula-box"><div>${baseLine}</div><div><span class="pf-lbl">Mults:</span> ${multParts}</div><div>${hitLine}</div><div>${dpsLine}</div></div>`;
     };
     const buildCalcTipHtml = (info, isPinned) => {
       const srcs = t.getSources(info.sids, info.extra);
+      const isDpsRow = info.label === T("calcs.directDps") || info.label === T("calcs.beforeDef") || info.label === T("calcs.afterDef");
+      const targetNum = info.label === T("calcs.directDps") ? t.estDps : (info.label === T("calcs.beforeDef") ? t.avgHitBeforeDef : t.avgHit);
+      const formulaHtml = buildFormulaSummaryHtml(info);
       let bodyHtml = "";
       if (!srcs.length) {
         bodyHtml = `<div class="muted" style="margin-top:4px;">Nenhuma fonte ativa (0)</div>`;
       } else {
-        const trs = srcs.map(s => `<tr><td>${formatSrcValue(s)}</td><td><span class="calc-stat-pill">${formatSrcStatLabel(s)}</span></td><td>${s.source}</td><td>${s.name}</td><td>${formatOriginBadge(s.origin || "documented")}</td></tr>`).join("");
-        bodyHtml = `<table class="pob-breakdown-table"><thead><tr><th>Value</th><th>Stat</th><th>Source</th><th>Source Name</th><th>Origin</th></tr></thead><tbody>${trs}</tbody></table>`;
+        const showFlatCol = isDpsRow && t.dpsAvailable && targetNum > 0;
+        const flatColTitle = info.label === T("calcs.directDps") ? "DPS Flat" : "Hit Flat";
+        const trs = srcs.map(s => {
+          const flatEst = showFlatCol ? estimateSourceFlatDps(s, t.dpsBreakdown, targetNum) : null;
+          const flatTd = showFlatCol ? `<td class="dps-contrib">${flatEst ? `${flatEst > 0 ? "+" : ""}${fmtCompact(flatEst)}` : "—"}</td>` : "";
+          return `<tr><td>${formatSrcValue(s)}</td><td><span class="calc-stat-pill">${formatSrcStatLabel(s)}</span></td>${flatTd}<td>${s.source}</td><td class="src-name-col">${s.name}</td><td>${formatOriginBadge(s.origin || "documented")}</td></tr>`;
+        }).join("");
+        bodyHtml = `<table class="pob-breakdown-table"><thead><tr><th>Value</th><th>Stat</th>${showFlatCol ? `<th>${flatColTitle}</th>` : ""}<th>Source</th><th>Source Name</th><th>Origin</th></tr></thead><tbody>${trs}</tbody></table>`;
       }
       const closeBtn = isPinned
         ? `<button type="button" id="calc-tip-close" class="pob-btn mini danger" title="Fechar">✕</button>`
         : `<span class="muted" style="font-size:10px;">Clique p/ fixar</span>`;
-      return `<div class="calc-tip-head"><strong style="color:#4ade80">${info.label}: ${info.val}</strong>${closeBtn}</div>${bodyHtml}`;
+      return `<div class="calc-tip-head"><strong style="color:#4ade80">${info.label}: ${info.val}</strong>${closeBtn}</div>${formulaHtml}${bodyHtml}`;
     };
 
     container.querySelectorAll(".calc-row").forEach(el => {
@@ -4280,7 +4394,7 @@
         if (globalTip.classList.contains("pinned")) return;
         globalTip.style.borderColor = "#22c55e";
         globalTip.innerHTML = buildCalcTipHtml(info, false);
-        globalTip.classList.add("visible");
+        globalTip.classList.add("visible", "calc-tip-wide");
         posTip(globalTip, e);
       });
       el.addEventListener("mousemove", e => {
@@ -4288,7 +4402,7 @@
       });
       el.addEventListener("mouseleave", () => {
         if (globalTip.classList.contains("pinned")) return;
-        globalTip.classList.remove("visible");
+        globalTip.classList.remove("visible", "calc-tip-wide");
         globalTip.style.borderColor = "#8a642c";
       });
       el.addEventListener("click", e => {
@@ -4302,7 +4416,7 @@
         el.classList.add("pinned-row");
         globalTip.style.borderColor = "#facc15";
         globalTip.innerHTML = buildCalcTipHtml(info, true);
-        globalTip.classList.add("visible", "pinned");
+        globalTip.classList.add("visible", "pinned", "calc-tip-wide");
         posTip(globalTip, e);
         document.getElementById("calc-tip-close")?.addEventListener("click", ev => {
           ev.stopPropagation();
