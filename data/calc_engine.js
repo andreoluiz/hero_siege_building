@@ -152,13 +152,15 @@ window.PoBEngine = (function () {
     "poison damage": "poison_skill_dmg_flat"
   };
 
-  // Estrelas do item (0★–5★): +8% por estrela (até +40% em 5★) nos rolls elegíveis; separado de Satanic Crystal Modifiers.
+  // Estrelas do item (0★–5★): comprovado in-game S10 = +3% por estrela (até +15% em 5★, floor); separado de Satanic Crystal Modifiers.
   function isStarScalableStat(st) {
     const sid = st?.sid || "";
     if (!sid) return false;
     if (sid.includes("_skills_flat") || sid === "all_skills_flat" || sid === "all_skills_flat_class") return false;
-    if (sid === "socketed_flat" || sid === "tinkered_socket" || sid === "attacks_per_second_base") return false;
-    if (sid === "crushing_blow_stacks_flat" || sid === "grant_spell" || sid === "grant_aura") return false;
+    if (sid === "attack_dmg_base" || sid === "attacks_per_second_base" || sid === "socketed_flat" || sid === "tinkered_socket") return false;
+    if (sid === "critical_strike_chance_percent" || sid === "crit_chance_percent" || sid === "spell_crit_chance_percent") return false;
+    if (sid === "projectile_speed_flat" || sid === "projectile_speed_percent" || sid === "explosion_area_of_effect_percent" || sid === "spell_aoe_radius_percent") return false;
+    if (sid === "skill_movement_diminish_percent" || sid === "crushing_blow_stacks_flat" || sid === "grant_spell" || sid === "grant_aura") return false;
     if (sid.startsWith("chance_when_") || sid.startsWith("chance_after_") || sid.endsWith("_none")) return false;
     return true;
   }
@@ -166,8 +168,8 @@ window.PoBEngine = (function () {
     const n = Number(val) || 0;
     const s = Math.max(0, Math.min(5, Math.floor(Number(stars) || 0)));
     if (!s || rarity === "runeword" || !isStarScalableStat(st)) return n;
-    const scaled = n * (1 + s * 0.08);
-    return Number.isInteger(n) ? Math.round(scaled) : Math.round(scaled * 100) / 100;
+    const scaled = n * (1 + s * 0.03);
+    return Number.isInteger(n) ? Math.floor(scaled) : Math.round(scaled * 100) / 100;
   }
 
   function resolveHitsPerUse(mainSkillInfo, manualHitsPerUse) {

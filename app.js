@@ -794,7 +794,7 @@
 
   function formatStatLine(st, val) {
     if (st.label) return st.min1 == null ? st.label : `${st.label}: ${val}${st.unit || ""}`;
-    if (st.sid === "chance_when_attacking" || st.sid === "chance_when_casting" || st.sid === "chance_when_struck") {
+    if (st.sid === "chance_when_attacking" || st.sid === "chance_when_striking" || st.sid === "chance_when_casting" || st.sid === "chance_when_struck" || st.sid === "chance_after_each_kill" || st.sid === "chance_after_blocking") {
       return `${val}% chance: ${st.spell || "Proc"}`;
     }
     const pretty = (st.sid || "").replace(/_percent$/, " %").replace(/_flat$/, "").replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
@@ -2163,7 +2163,7 @@
       const canAddStar = it.rarity !== "runeword" && starMods.length < 5;
       const itemStarsBar = it.rarity === "runeword" ? "" : `
         <div class="stars-bar">
-          <span>★ Stars (${curStars}★ = +${curStars * 8}%):</span>
+          <span>★ Stars (${curStars}★ = +${curStars * 3}%):</span>
           <div>${[0, 1, 2, 3, 4, 5].map(n => `<button type="button" class="star-btn insp-star-btn ${n <= curStars && n > 0 ? "lit" : (n === 0 && curStars === 0 ? "lit" : "")}" data-st="${n}">${n === 0 ? "0★" : "★"}</button>`).join("")}</div>
         </div>
       `;
@@ -3070,7 +3070,7 @@
         }).join("");
         pvEnhHtml += `
           <div class="stars-bar" style="margin-top:6px;">
-            <span>★ Stars (${ps.stars || 0}★ = +${(ps.stars || 0) * 8}%):</span>
+            <span>★ Stars (${ps.stars || 0}★ = +${(ps.stars || 0) * 3}%):</span>
             <div>${[0, 1, 2, 3, 4, 5].map(n => `<button type="button" class="star-btn pv-star-btn ${n <= (ps.stars || 0) && n > 0 ? "lit" : (n === 0 && !(ps.stars || 0) ? "lit" : "")}" data-st="${n}">${n === 0 ? "0★" : "★"}</button>`).join("")}</div>
           </div>
           <div class="star-mods-box" style="margin-top:6px;">

@@ -359,12 +359,20 @@ test("14. eHP breakdown by damage type and preset isEstimate + physMitPct overri
   assert.ok(rCustom.avgHit < rPreset.avgHit);
 });
 
-test("15. Separated Item Stars (0-5★ = +8%/★) and Satanic Crystal modifiers work independently", () => {
-  const stStr = { sid: "strength_flat", min1: 100, max1: 200 };
+test("15. Separated Item Stars (0-5★ = +3%/★ in-game S10, floor) and Satanic Crystal modifiers work independently", () => {
+  const stEd = { sid: "enhanced_dmg_percent", min1: 900, max1: 950 };
+  const stExp = { sid: "explosion_damage_percent", min1: 75, max1: 150 };
+  const stBase = { sid: "attack_dmg_base", min1: 130, max1: 140 };
+  const stCrit = { sid: "critical_strike_chance_percent", min1: 50, max1: 50 };
   const stSk = { sid: "all_skills_flat", min1: 3, max1: 5 };
-  assert.strictEqual(Engine.applyStarScaling(stStr, 150, 5, "satanic"), 210, "5★ must scale eligible stat by +40% (150 -> 210)");
+  assert.strictEqual(Engine.applyStarScaling(stEd, 900, 5, "heroic"), 1035, "Eternity 5★ ED min: floor(900 * 1.15) = 1035");
+  assert.strictEqual(Engine.applyStarScaling(stEd, 950, 5, "heroic"), 1092, "Eternity 5★ ED max: floor(950 * 1.15) = 1092");
+  assert.strictEqual(Engine.applyStarScaling(stExp, 75, 5, "heroic"), 86, "Eternity 5★ Explosion min: floor(75 * 1.15) = 86");
+  assert.strictEqual(Engine.applyStarScaling(stExp, 150, 5, "heroic"), 172, "Eternity 5★ Explosion max: floor(150 * 1.15) = 172");
+  assert.strictEqual(Engine.applyStarScaling(stBase, 135, 5, "heroic"), 135, "attack_dmg_base must NOT scale with stars");
+  assert.strictEqual(Engine.applyStarScaling(stCrit, 50, 5, "heroic"), 50, "crit chance must NOT scale with stars");
   assert.strictEqual(Engine.applyStarScaling(stSk, 4, 5, "satanic"), 4, "+All Skills must NOT scale with stars");
-  assert.strictEqual(Engine.applyStarScaling(stStr, 150, 5, "runeword"), 150, "Runewords must NOT scale with stars");
+  assert.strictEqual(Engine.applyStarScaling(stEd, 900, 5, "runeword"), 900, "Runewords must NOT scale with stars");
   const rNoStar = Engine.compute({ ...baseArgs, mainSkillInfo: null });
   const rWithBoth = Engine.compute({
     ...baseArgs,
@@ -374,7 +382,7 @@ test("15. Separated Item Stars (0-5★ = +8%/★) and Satanic Crystal modifiers 
       ? [{ modId: "sc_phys_sk", value: 3 }, { modId: "sc_all_res", value: 20 }, { modId: "sc_tinkered_socket", value: 1 }]
       : []
   });
-  assert.ok(rWithBoth.ed > rNoStar.ed, "5★ must scale Enhanced Damage (+40%)");
+  assert.ok(rWithBoth.ed > rNoStar.ed, "5★ must scale Enhanced Damage (+15%)");
   assert.strictEqual(rWithBoth.physSkills - rNoStar.physSkills, 3, "Satanic Crystal +3 Physical Skills must apply");
   assert.strictEqual(rWithBoth.effFire - rNoStar.effFire, 20, "Satanic Crystal +20 All Res must apply");
   const physSkillSrc = (rWithBoth.sources?.physical_skills_flat || []).find(x => x.source === "Satanic Crystal");
