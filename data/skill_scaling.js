@@ -87,5 +87,33 @@ window.SkillScaling = (() => {
     };
   }
 
-  return { metadata, effectValue, directDamage, detectCoverage };
+  function dotDamage(meta, level) {
+    if (!meta || meta.type !== "active" || meta.tags?.includes("Buff")) return null;
+    const components = [];
+    let flatDps = 0;
+    let pctMult = 0;
+    let dotType = null;
+    for (const effect of (meta.effects || [])) {
+      const label = String(effect.desc || "").trim().toLowerCase();
+      const isDot = /bleed(?:ing)?\s*damage|burn(?:ing)?\s*damage|poisoned\s*damage|frostbit(?:e|ten)\s*damage|shadowburn(?:ing|ed)?\s*damage|damage\s+per\s+second|damage\s+over\s+time|damage\s+per\s+tick/.test(label);
+      if (!isDot || /chance|duration|radius|range|reduced|resist/.test(label)) continue;
+      const val = effectValue(effect, level);
+      if (val === null || val <= 0) continue;
+      if (!dotType) {
+        if (label.includes("bleed")) dotType = "bleed";
+        else if (label.includes("shadowburn")) dotType = "shadowburn";
+        else if (label.includes("burn")) dotType = "burning";
+        else if (label.includes("poisoned")) dotType = "poison";
+        else if (label.includes("frostbit")) dotType = "frostbite";
+        else dotType = ((meta.damageType && meta.damageType[0]) || "physical").toLowerCase();
+      }
+      if (effect.mark === "%") pctMult += val;
+      else flatDps += val;
+      components.push({ value: val, isPct: effect.mark === "%", effect });
+    }
+    if (!components.length) return null;
+    return { flatDps, pctMult, dotType, components };
+  }
+
+  return { metadata, effectValue, directDamage, dotDamage, detectCoverage };
 })();

@@ -428,4 +428,241 @@ test("18. All based_on_level modifiers cap scaling at level 100 (Lv 250 === Lv 1
   assert.strictEqual(r250.levelScaleLvl, 100);
 });
 
+test("19. Extra Damage vs ailments sums additively and multiplies separately (incl. Shadowburn, Stasis, Afflicted)", () => {
+  const condItem = [{
+    overrideKey: "slot:weapon",
+    item: {
+      name: "Ailment Executioner",
+      rarity: "satanic",
+      st: [
+        { sid: "attack_dmg_base", min1: 100, max1: 100 },
+        { sid: "attack_dmg_percent", min1: 300, max1: 300 },
+        { sid: "extra_dmg_to_bleeding_percent", min1: 20, max1: 20 },
+        { sid: "extra_dmg_to_stunned_percent", min1: 30, max1: 30 },
+        { sid: "extra_dmg_to_stasis_percent", min1: 25, max1: 25 },
+        { sid: "extra_dmg_to_monsters_afflicted_with_ailments_percent", min1: 25, max1: 25 }
+      ]
+    }
+  }];
+  const base = Engine.compute({
+    ...baseArgs, equipped: condItem,
+    config: { enemyType: "normal", enemyOverrides: { physMitPct: 0 }, enemyBleeding: false, enemyStunned: false, enemyStasis: false },
+    mainSkillInfo: { id: "testPhysSkill", name: "Test Slash", baseLvl: 1, meta: physSkillMeta, synergies: [] }
+  });
+  const active = Engine.compute({
+    ...baseArgs, equipped: condItem,
+    config: { enemyType: "normal", enemyOverrides: { physMitPct: 0 }, enemyBleeding: true, enemyStunned: true, enemyStasis: true },
+    mainSkillInfo: { id: "testPhysSkill", name: "Test Slash", baseLvl: 1, meta: physSkillMeta, synergies: [] }
+  });
+  assert.strictEqual(base.condBonusPct, 0, "No ailments checked => 0% extra damage");
+  assert.strictEqual(active.condBonusPct, 100, "20% Bleed + 30% Stun + 25% Stasis + 25% Afflicted = 100%");
+  // Multiplicador separado: 1 + 100% = exato 2.0x mesmo com +300% Attack Damage!
+  const ratio = active.avgHitBeforeDef / base.avgHitBeforeDef;
+  assert.ok(Math.abs(ratio - 2.0) < 0.01, `Expected separate 2.0x multiplier (not diluted by 300% Attack Dmg), got ${ratio}`);
+});
+
+test("20. Wave 1 fixes: proc augments do not inflate player stats, Mystic Insight = spell crit, Dirge relic = flat phys", () => {
+  const procAug = { n: "Supershot", p: { t: "OnStrike", c: "33%" }, c: ["Attack Damage"], l: [["1820%"]] };
+  const mysticAug = { n: "Mystic Insight", c: ["Critical Strike Chance", "Critical Strike Damage"], l: [["12%", "30%"]] };
+  const rBase = Engine.compute({ ...baseArgs, mainSkillInfo: { id: "testFireSkill", name: "Test Fireball", baseLvl: 1, meta: elemSkillMeta, synergies: [] } });
+  const rProc = Engine.compute({ ...baseArgs, augments: [{ augment: procAug, level: 1 }, { augment: mysticAug, level: 1 }], mainSkillInfo: { id: "testFireSkill", name: "Test Fireball", baseLvl: 1, meta: elemSkillMeta, synergies: [] } });
+  assert.strictEqual(rProc.attackDmgPct, rBase.attackDmgPct, "Proc augment Supershot must NOT add +1820% permanent Attack Damage");
+  assert.strictEqual(rProc.effCritChance - rBase.effCritChance, 12, "Mystic Insight must add +12% Spell Crit Chance");
+
+  const dirge = { name: "Dirge", rarity: "satanic", stats: ["+40 to Flat Physical Damage"] };
+  const rRelic = Engine.compute({ ...baseArgs, relics: [dirge], mainSkillInfo: null });
+  assert.strictEqual(rRelic.ed, rBase.ed, "Dirge flat physical damage must NOT inflate Enhanced Damage %");
+  assert.strictEqual(rRelic.raw.additive_physical_dmg_flat, 40, "Dirge must add +40 additive_physical_dmg_flat");
+});
+
+test("21. Wave 1 A1 aliases: deadly_blow_effect, crushing_blow_stacks_flat, extra_lightning_dmg_to_stasis_percent", () => {
+  const it = [{
+    overrideKey: "slot:weapon",
+    item: {
+      name: "Sundering Fury",
+      rarity: "satanic",
+      st: [
+        { sid: "attack_dmg_base", min1: 100, max1: 100 },
+        { sid: "deadly_blow_effect", min1: 100, max1: 100 },
+        { sid: "crushing_blow_chance_percent", min1: 50, max1: 50 },
+        { sid: "crushing_blow_stacks_flat", min1: 1, max1: 1 }
+      ]
+    }
+  }];
+  const r = Engine.compute({
+    ...baseArgs, equipped: it,
+    config: { enemyType: "uber", enemyArmorBreak: true, crushingBlowStacks: 6 },
+    mainSkillInfo: { id: "testPhysSkill", name: "Test Slash", baseLvl: 1, meta: physSkillMeta, synergies: [] }
+  });
+  assert.strictEqual(r.deadlyDmg, 135, "35 base + 100 deadly_blow_effect = 135%");
+  assert.strictEqual(r.cbMaxStacks, 6, "crushing_blow_stacks_flat must raise cbMaxStacks to 6");
+  assert.strictEqual(r.effTargetMitPct, 16, "6 stacks = 60% Armor Break on 40% uber phys mit => 16%");
+
+  const lightSkillMeta = { ...elemSkillMeta, id: "testLightSkill", display: "Test Arc", damageType: ["Lightning"], tags: ["Active", "Spell", "Lightning"], effects: [{ desc: "Lightning Damage", startingValue: 500, perLevelValue: 50, mark: "" }] };
+  const stasisBoots = [{ overrideKey: "slot:boots", item: { name: "Thunder Roamers", rarity: "satanic", st: [{ sid: "extra_lightning_dmg_to_stasis_percent", min1: 25, max1: 25 }] } }];
+  const rStasis = Engine.compute({ ...baseArgs, equipped: stasisBoots, config: { enemyType: "normal", enemyStasis: true }, mainSkillInfo: { id: "testLightSkill", name: "Test Arc", baseLvl: 1, meta: lightSkillMeta, synergies: [] } });
+  assert.strictEqual(rStasis.condBonusPct, 25, "extra_lightning_dmg_to_stasis_percent must apply +25% on Lightning skill when enemyStasis is active");
+});
+
+test("22. Wave 2: Stat conversions (INT->Fire, ColdRes->Cold, Lucifer damage_from_resist)", () => {
+  const convItem = [{
+    overrideKey: "slot:helm",
+    item: {
+      name: "Flame Diviner Crown",
+      rarity: "satanic",
+      st: [
+        { sid: "intelligence_flat", min1: 500, max1: 500 },
+        { sid: "intelligence_converted_to_fire_skill_dmg_percent", min1: 10, max1: 10 },
+        { sid: "all_resist_percent", min1: 100, max1: 100 },
+        { sid: "damage_from_resist", min1: 0.4, max1: 0.4 }
+      ]
+    }
+  }];
+  const baseNoConv = Engine.compute({
+    ...baseArgs,
+    equipped: [{ overrideKey: "slot:helm", item: { name: "Plain", rarity: "satanic", st: [{ sid: "intelligence_flat", min1: 500, max1: 500 }, { sid: "all_resist_percent", min1: 100, max1: 100 }] } }],
+    mainSkillInfo: { id: "testFireSkill", name: "Test Fireball", baseLvl: 1, meta: elemSkillMeta, synergies: [] }
+  });
+  const withConv = Engine.compute({
+    ...baseArgs,
+    equipped: convItem,
+    mainSkillInfo: { id: "testFireSkill", name: "Test Fireball", baseLvl: 1, meta: elemSkillMeta, synergies: [] }
+  });
+  assert.ok(withConv.avgHitBeforeDef > baseNoConv.avgHitBeforeDef * 1.5, "INT->Fire + damage_from_resist must boost Fireball damage significantly");
+
+  const coldMeta = { ...elemSkillMeta, id: "testCold", display: "Test Ice", damageType: ["Cold"], tags: ["Active", "Spell", "Cold"], effects: [{ desc: "Cold Damage", startingValue: 500, perLevelValue: 50, mark: "" }] };
+  const coldItem = [{ overrideKey: "slot:weapon", item: { name: "Peg Leg", rarity: "satanic", st: [{ sid: "cold_resist_percent", min1: 120, max1: 120 }, { sid: "cold_resist_converted_to_cold_skill_dmg_percent", min1: 20, max1: 20 }] } }];
+  const rCold = Engine.compute({ ...baseArgs, equipped: coldItem, mainSkillInfo: { id: "testCold", name: "Test Ice", baseLvl: 1, meta: coldMeta, synergies: [] } });
+  assert.ok(rCold.convElemByType.cold > 0, "ColdRes->Cold conversion must produce positive convElemByType.cold");
+});
+
+test("23. Wave 2: Tag-gated +Skills (melee_skills_flat excluded on Ranged, Area of Effect triggers aoe_skills_flat)", () => {
+  const rangedMeta = { ...physSkillMeta, id: "testBow", display: "Test Arrow", tags: ["Active", "Ranged", "Projectile", "Area of Effect", "Physical"] };
+  const gear = [{
+    overrideKey: "slot:body",
+    item: {
+      name: "Tag Chest",
+      rarity: "satanic",
+      st: [
+        { sid: "melee_skills_flat", min1: 5, max1: 5 },
+        { sid: "ranged_skills_flat", min1: 3, max1: 3 },
+        { sid: "projectile_skills_flat", min1: 2, max1: 2 },
+        { sid: "aoe_skills_flat", min1: 4, max1: 4 }
+      ]
+    }
+  }];
+  const rMelee = Engine.compute({ ...baseArgs, equipped: gear, mainSkillInfo: { id: "testPhysSkill", name: "Test Slash", baseLvl: 1, meta: physSkillMeta, synergies: [] } });
+  const rRanged = Engine.compute({ ...baseArgs, equipped: gear, mainSkillInfo: { id: "testBow", name: "Test Arrow", baseLvl: 1, meta: rangedMeta, synergies: [] } });
+  assert.strictEqual(rMelee.skillEffLvl, 6, "Melee skill gets +5 melee_skills_flat (Lv 6)");
+  assert.strictEqual(rRanged.skillEffLvl, 10, "Ranged+Projectile+Area of Effect gets +3 +2 +4 (NOT melee_skills_flat) => Lv 10");
+});
+
+test("24. Wave 2: Elemental Absorb increases Fire eHP & Double Damage / Multicast multiply DPS", () => {
+  const absGear = [{
+    overrideKey: "slot:body",
+    item: { name: "Fire Absorb Robe", rarity: "satanic", st: [{ sid: "fire_dmg_absorbed_percent", min1: 20, max1: 20 }] }
+  }];
+  const rBase = Engine.compute({ ...baseArgs, mainSkillInfo: { id: "testPhysSkill", name: "Test Slash", baseLvl: 1, meta: physSkillMeta, synergies: [] } });
+  const rAbs = Engine.compute({ ...baseArgs, equipped: [...baseArgs.equipped, ...absGear], mainSkillInfo: { id: "testPhysSkill", name: "Test Slash", baseLvl: 1, meta: physSkillMeta, synergies: [] } });
+  assert.strictEqual(rAbs.elemAbsorb.fire, 20);
+  assert.ok(rAbs.ehpByType.fire > rBase.ehpByType.fire * 1.2, "20% Fire Absorb must boost Fire eHP by 25%");
+
+  const rMult = Engine.compute({
+    ...baseArgs,
+    augments: [{ augment: { n: "Tinkerer", c: ["Multicast"], l: [["25%"]] }, level: 1 }],
+    mainSkillInfo: { id: "testPhysSkill", name: "Test Slash", baseLvl: 1, meta: physSkillMeta, synergies: [] }
+  });
+  assert.strictEqual(rMult.multicastChance, 25);
+  assert.ok(Math.abs(rMult.estDps / rBase.estDps - 1.25) < 0.02, "25% Multicast must scale DPS by ~1.25x");
+});
+
+test("25. Wave 3: DoT/Ailment DPS estimation scales with ailment_damage_percent & poison_tick_frequency_percent", () => {
+  const poisonDotMeta = {
+    id: "testPlague", display: "Test Plague", type: "active", damageType: ["Poison"],
+    tags: ["Active", "Spell", "Poison", "DoT"], speedScaler: "fcr",
+    effects: [{ desc: "Poison Damage", startingValue: 200, perLevelValue: 20, mark: "" }, { desc: "Poisoned Damage", startingValue: 1000, perLevelValue: 100, mark: "" }]
+  };
+  const rBase = Engine.compute({ ...baseArgs, equipped: [], mainSkillInfo: { id: "testPlague", name: "Test Plague", baseLvl: 1, meta: poisonDotMeta, synergies: [] } });
+  const rBoosted = Engine.compute({
+    ...baseArgs,
+    equipped: [{ overrideKey: "slot:weapon", item: { name: "Wormclaw", rarity: "satanic", st: [{ sid: "ailment_damage_percent", min1: 50, max1: 50 }, { sid: "poison_damage_percent", min1: 50, max1: 50 }, { sid: "poison_tick_frequency_percent", min1: 20, max1: 20 }] } }],
+    mainSkillInfo: { id: "testPlague", name: "Test Plague", baseLvl: 1, meta: poisonDotMeta, synergies: [] }
+  });
+  assert.strictEqual(rBase.dotType, "poison");
+  // Poisoned Damage Lv1 = 1000 + 100 = 1100; Boss poison res = 35% => 1100 * 0.65 = 715 (direct Poison Damage 220 must NOT be double-counted!)
+  assert.strictEqual(rBase.estDotDps, 715, `Direct Poison Damage must not be double-counted into estDotDps (expected 715, got ${rBase.estDotDps})`);
+  assert.ok(Math.abs(rBoosted.estDotDps / rBase.estDotDps - 2.4) < 0.05, `Expected 2.0x dmg * 1.2x tick freq = 2.4x DoT DPS, got ${rBoosted.estDotDps / rBase.estDotDps}`);
+
+  const bleedMeta = { id: "testRupture", display: "Test Rupture", type: "active", damageType: ["Physical"], tags: ["Active", "Melee", "Physical"], effects: [{ desc: "Bleeding Damage", startingValue: 500, perLevelValue: 50, mark: "" }] };
+  const rBleed = Engine.compute({ ...baseArgs, equipped: [], mainSkillInfo: { id: "testRupture", name: "Test Rupture", baseLvl: 1, meta: bleedMeta, synergies: [] } });
+  assert.strictEqual(rBleed.dotType, "bleed", "Bleeding Damage label must be detected as bleed DoT");
+  assert.ok(rBleed.estDotDps > 0);
+});
+
+test("26. Wave 3: Summon/Sentry DPS multipliers & class-restricted all_skills_flat_class", () => {
+  const sentryMeta = {
+    id: "testSentry", display: "Test Turret", type: "active", damageType: ["Physical"],
+    tags: ["Active", "Sentry", "Physical"], speedScaler: "aps",
+    effects: [{ desc: "Attack Damage", startingValue: 150, perLevelValue: 10, mark: "%" }]
+  };
+  const rBase = Engine.compute({ ...baseArgs, mainSkillInfo: { id: "testSentry", name: "Test Turret", baseLvl: 1, meta: sentryMeta, synergies: [] } });
+  const rSentry = Engine.compute({
+    ...baseArgs,
+    equipped: [...baseArgs.equipped, { overrideKey: "slot:helm", item: { name: "Sentry Helm", rarity: "satanic", st: [{ sid: "sentry_damage_percent", min1: 50, max1: 50 }, { sid: "sentry_amount", min1: 1, max1: 1 }] } }],
+    mainSkillInfo: { id: "testSentry", name: "Test Turret", baseLvl: 1, meta: sentryMeta, synergies: [] }
+  });
+  assert.strictEqual(rSentry.summonDpsMult, 3, "1.5x sentry dmg * 2 sentries = 3.0x");
+  assert.ok(Math.abs(rSentry.estDps / rBase.estDps - 3.0) < 0.03);
+
+  const clsGear = [{ overrideKey: "slot:helm", item: { name: "Viking Helm", rarity: "satanic", classReq: "Viking", st: [{ sid: "all_skills_flat_class", min1: 3, max1: 3 }] } }];
+  const rMatch = Engine.compute({ ...baseArgs, equipped: clsGear, characterClass: "Viking", mainSkillInfo: null });
+  const rMismatch = Engine.compute({ ...baseArgs, equipped: clsGear, characterClass: "Butcher", mainSkillInfo: null });
+  assert.strictEqual(rMatch.allSkills, 3, "Matching class must receive +3 all_skills_flat_class");
+  assert.strictEqual(rMismatch.allSkills, 0, "Non-matching class must NOT receive class-restricted all_skills_flat_class");
+});
+
+test("27. Built-in ITEM_CLASS_REQ_BY_KEY filters class items & Leviathan defenses / Avoidance eHP / Aura Eff", () => {
+  const vikingHelm = [{ overrideKey: "slot:helm", item: { k: "helmet_vikings_sacred_helmet", name: "Viking's Sacred Helmet", rarity: "satanic", st: [{ sid: "all_skills_flat_class", min1: 4, max1: 4 }] } }];
+  const rVik = Engine.compute({ ...baseArgs, equipped: vikingHelm, characterClass: "Viking", mainSkillInfo: null });
+  const rBut = Engine.compute({ ...baseArgs, equipped: vikingHelm, characterClass: "Butcher", mainSkillInfo: null });
+  assert.strictEqual(rVik.allSkills, 4, "Viking must get +4 from helmet_vikings_sacred_helmet");
+  assert.strictEqual(rBut.allSkills, 0, "Butcher must NOT get +4 from helmet_vikings_sacred_helmet");
+
+  const defBase = Engine.compute({ ...baseArgs, equipped: [{ overrideKey: "slot:body", item: { name: "Plain", rarity: "satanic", st: [{ sid: "all_resist_percent", min1: 120, max1: 120 }] } }], mainSkillInfo: null });
+  const defLev = Engine.compute({
+    ...baseArgs,
+    equipped: [{ overrideKey: "slot:body", item: { name: "Leviathan's Spine", rarity: "satanic", st: [{ sid: "all_resist_percent", min1: 120, max1: 120 }, { sid: "phys_dmg_taken_as_arcane_percent", min1: 25, max1: 25 }, { sid: "suppress_spell_hits", min1: 25, max1: 25 }, { sid: "block_chance_base", min1: 50, max1: 50 }] } }],
+    mainSkillInfo: null
+  });
+  assert.ok(defLev.ehpByType.physical > defBase.ehpByType.physical, "Phys->Arcane shift with capped Arcane Res must raise Physical eHP");
+  assert.ok(defLev.ehpByType.fire > defBase.ehpByType.fire, "25% Spell Suppress must raise Elemental eHP");
+  assert.ok(defLev.avoidanceEhp > defLev.estEhp * 1.9, "50% Block must ~double Avoidance eHP vs raw estEhp");
+
+  const auraItem = [{ overrideKey: "slot:helm", item: { name: "Celestial Mask", rarity: "satanic", st: [{ sid: "buffing_aura_effectiveness_increased_percent", min1: 100, max1: 100 }] } }];
+  const buffs = [
+    { name: "Test Aura", source: "Skill", isAura: true, stats: [{ sid: "attack_speed_percent", value: 20 }] },
+    { name: "Test Potion", source: "Potion", isAura: false, stats: [{ sid: "movement_speed_percent", value: 15 }] }
+  ];
+  const rAura = Engine.compute({ ...baseArgs, equipped: auraItem, buffs, mainSkillInfo: null });
+  assert.strictEqual(rAura.ias, 40, "100% Aura Effectiveness must double 20% IAS aura to 40%");
+  assert.strictEqual(rAura.moveSpeed, 15, "Non-aura buff/potion must NOT be scaled by Aura Effectiveness");
+});
+
+test("28. Preview overrideSwap supports Satanic Crystal starMods and sockets simultaneously", () => {
+  const base = Engine.compute({ ...baseArgs, mainSkillInfo: null });
+  const sim = Engine.compute({
+    ...baseArgs,
+    mainSkillInfo: null,
+    overrideSwap: {
+      overrideKey: "slot:weapon",
+      item: baseArgs.equipped[0].item,
+      starMods: [{ modId: "sc_all_res", value: 20 }],
+      sockets: ["gem_t5_ruby"],
+      preserveEnhancements: false
+    }
+  });
+  assert.strictEqual(sim.effFire - base.effFire, 40, "+20 All Res star + +20 Fire Res Perfect Ruby = +40 Fire Res");
+  assert.strictEqual(sim.totalStr - base.totalStr, 25, "Perfect Ruby in preview swap must add +25 Strength");
+});
+
 console.log(`\nCompleted: ${passed} tests passed.`);

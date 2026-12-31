@@ -81,8 +81,9 @@
   <div class="pob-shell">
     <aside class="pob-sidebar">
       <div class="side-nav-group">
-        <div class="side-row-3">
+        <div class="side-row-4">
           <button type="button" id="btn-io-open" class="pob-btn mini" data-i18n="nav.io">Import/Exp</button>
+          <button type="button" class="pob-btn mini nav-tab" data-view="view-notes" data-i18n="nav.notes">Notes</button>
           <button type="button" class="pob-btn mini nav-tab" data-view="view-config" data-i18n="nav.config">Config</button>
           <button type="button" class="pob-btn mini nav-tab" data-view="view-codex" data-i18n="nav.codex">Codex</button>
         </div>
@@ -313,17 +314,19 @@
           <div class="calc-box c-def">
             <div class="calc-box-head"><span data-i18n="cfg.conditions">Condições no Inimigo (DPS Efetivo)</span></div>
             <div class="config-rows">
-              <label class="cfg-chk"><input type="checkbox" data-cfg="enemyBleeding" checked /><span>Inimigo está Bleeding (Sangrando)?</span></label>
-              <label class="cfg-chk"><input type="checkbox" data-cfg="enemyArmorBreak" checked /><span>Inimigo com Armor Break (Crushing Blow)?</span></label>
+              <label class="cfg-chk"><input type="checkbox" data-cfg="enemyBleeding" checked /><span data-i18n="cfg.cond.bleeding">Inimigo está Bleeding (Sangrando)?</span></label>
+              <label class="cfg-chk"><input type="checkbox" data-cfg="enemyArmorBreak" checked /><span data-i18n="cfg.cond.armorBreak">Inimigo com Armor Break (Crushing Blow)?</span></label>
               <label class="cfg-sel-row" style="padding-left:18px;">
                 <span data-i18n="cfg.cbStacks" style="font-size:11px;">Stacks de Crushing Blow (0–5, 10% cada):</span>
-                <input type="number" id="cfg-cb-stacks" class="pob-input" style="width:58px;" min="0" max="5" step="1" value="5" />
+                <input type="number" id="cfg-cb-stacks" class="pob-input" style="width:58px;" min="0" max="10" step="1" value="5" />
               </label>
-              <label class="cfg-chk"><input type="checkbox" data-cfg="enemyStunned" /><span>Inimigo está Stunned (Atordoado)?</span></label>
-              <label class="cfg-chk"><input type="checkbox" data-cfg="enemyFrozen" /><span>Inimigo está Deep Frozen?</span></label>
-              <label class="cfg-chk"><input type="checkbox" data-cfg="enemyFrostbitten" /><span>Inimigo está Frostbitten?</span></label>
-              <label class="cfg-chk"><input type="checkbox" data-cfg="enemyPoisoned" /><span>Inimigo está Poisoned (Envenenado)?</span></label>
-              <label class="cfg-chk"><input type="checkbox" data-cfg="enemyBurning" /><span>Inimigo está Burning (Queimando)?</span></label>
+              <label class="cfg-chk"><input type="checkbox" data-cfg="enemyStunned" /><span data-i18n="cfg.cond.stunned">Inimigo está Stunned (Atordoado)?</span></label>
+              <label class="cfg-chk"><input type="checkbox" data-cfg="enemyFrozen" /><span data-i18n="cfg.cond.frozen">Inimigo está Deep Frozen?</span></label>
+              <label class="cfg-chk"><input type="checkbox" data-cfg="enemyFrostbitten" /><span data-i18n="cfg.cond.frostbitten">Inimigo está Frostbitten?</span></label>
+              <label class="cfg-chk"><input type="checkbox" data-cfg="enemyPoisoned" /><span data-i18n="cfg.cond.poisoned">Inimigo está Poisoned (Envenenado)?</span></label>
+              <label class="cfg-chk"><input type="checkbox" data-cfg="enemyBurning" /><span data-i18n="cfg.cond.burning">Inimigo está Burning (Queimando)?</span></label>
+              <label class="cfg-chk"><input type="checkbox" data-cfg="enemyShadowburned" /><span data-i18n="cfg.cond.shadowburned">Inimigo está Shadowburned?</span></label>
+              <label class="cfg-chk"><input type="checkbox" data-cfg="enemyStasis" /><span data-i18n="cfg.cond.stasis">Inimigo está em Stasis?</span></label>
             </div>
           </div>
         </div>
@@ -343,6 +346,20 @@
           <input type="text" id="codex-search" class="pob-input search-wide" placeholder="Buscar no Codex (use | para combinar filtros, ex: physical | life | speed)..." />
         </div>
         <div id="codex-body" class="codex-body"></div>
+      </section>
+
+      <!-- VIEW 6: NOTES (BUILD NOTES / LEVELING GUIDE) -->
+      <section id="view-notes" class="ws-view">
+        <div class="notes-wrap">
+          <div class="notes-head">
+            <div>
+              <h3 data-i18n="notes.title">Anotações da Build</h3>
+              <span class="muted" style="font-size:11.5px;" data-i18n="notes.subtitle">Salvo automaticamente na build atual e incluído no Import/Export.</span>
+            </div>
+            <span id="notes-char-count" class="muted" style="font-size:11px;">0 chars</span>
+          </div>
+          <textarea id="build-notes-area" class="notes-textarea" data-i18n-ph="notes.placeholder" placeholder="Escreva aqui seu guia de leveling, breakpoints, ordem de compras, observações de boss..."></textarea>
+        </div>
       </section>
     </main>
   </div>
@@ -426,13 +443,28 @@
           <span class="muted" data-i18n="items.impactMetric">Atributo:</span>
           <select id="picker-impact-metric" class="pob-select">
             <option value="dps" data-i18n="items.metric.dps">DPS Direto</option>
-            <option value="hp" data-i18n="items.metric.hp">Vida Total</option>
+            <option value="dotDps" data-i18n="items.metric.dotDps">DoT DPS</option>
             <option value="ehp" data-i18n="items.metric.ehp">eHP Médio</option>
+            <option value="ehpPhys" data-i18n="items.metric.ehpPhys">eHP Físico</option>
+            <option value="avoidEhp" data-i18n="items.metric.avoidEhp">eHP (c/ Avoidance)</option>
+            <option value="hp" data-i18n="items.metric.hp">Vida Total</option>
+            <option value="armor" data-i18n="items.metric.armor">Armor</option>
+            <option value="avgRes" data-i18n="items.metric.avgRes">Resist. Média</option>
             <option value="fire" data-i18n="items.metric.fire">Resist. Fogo</option>
             <option value="cold" data-i18n="items.metric.cold">Resist. Gelo</option>
             <option value="light" data-i18n="items.metric.light">Resist. Raio</option>
             <option value="arcane" data-i18n="items.metric.arcane">Resist. Arcano</option>
             <option value="poison" data-i18n="items.metric.poison">Resist. Veneno</option>
+            <option value="crit" data-i18n="items.metric.crit">Crit Chance</option>
+            <option value="ias" data-i18n="items.metric.ias">Attack Speed</option>
+            <option value="fcr" data-i18n="items.metric.fcr">Faster Cast Rate</option>
+            <option value="lifeSteal" data-i18n="items.metric.lifeSteal">Life Steal</option>
+            <option value="moveSpeed" data-i18n="items.metric.moveSpeed">Move Speed</option>
+            <option value="mf" data-i18n="items.metric.mf">Magic Find</option>
+            <option value="str" data-i18n="items.metric.str">Strength</option>
+            <option value="dex" data-i18n="items.metric.dex">Dexterity</option>
+            <option value="int" data-i18n="items.metric.int">Intelligence</option>
+            <option value="vit" data-i18n="items.metric.vit">Vitality</option>
             <option value="skillLvl" data-i18n="items.metric.skillLvl">Nível da Skill</option>
           </select>
         </label>
@@ -442,14 +474,29 @@
       <div class="picker-filter-bar" id="picker-filter-bar">
         <span class="muted" style="font-size:11px;" data-i18n="items.filterAfter">Filtro pós-troca:</span>
         <select id="pf-metric" class="pob-select">
+          <option value="ehp" data-i18n="items.metric.ehp">eHP Médio</option>
+          <option value="dps" data-i18n="items.metric.dps">DPS Direto</option>
+          <option value="dotDps" data-i18n="items.metric.dotDps">DoT DPS</option>
+          <option value="ehpPhys" data-i18n="items.metric.ehpPhys">eHP Físico</option>
+          <option value="avoidEhp" data-i18n="items.metric.avoidEhp">eHP (c/ Avoidance)</option>
+          <option value="hp" data-i18n="items.metric.hp">Vida Total</option>
+          <option value="armor" data-i18n="items.metric.armor">Armor</option>
+          <option value="avgRes" data-i18n="items.metric.avgRes">Resist. Média</option>
           <option value="fire" data-i18n="items.metric.fire">Resist. Fogo</option>
           <option value="cold" data-i18n="items.metric.cold">Resist. Gelo</option>
           <option value="light" data-i18n="items.metric.light">Resist. Raio</option>
           <option value="arcane" data-i18n="items.metric.arcane">Resist. Arcano</option>
           <option value="poison" data-i18n="items.metric.poison">Resist. Veneno</option>
-          <option value="hp" data-i18n="items.metric.hp">Vida Total</option>
-          <option value="dps" data-i18n="items.metric.dps">DPS Direto</option>
-          <option value="ehp" data-i18n="items.metric.ehp">eHP Médio</option>
+          <option value="crit" data-i18n="items.metric.crit">Crit Chance</option>
+          <option value="ias" data-i18n="items.metric.ias">Attack Speed</option>
+          <option value="fcr" data-i18n="items.metric.fcr">Faster Cast Rate</option>
+          <option value="lifeSteal" data-i18n="items.metric.lifeSteal">Life Steal</option>
+          <option value="moveSpeed" data-i18n="items.metric.moveSpeed">Move Speed</option>
+          <option value="mf" data-i18n="items.metric.mf">Magic Find</option>
+          <option value="str" data-i18n="items.metric.str">Strength</option>
+          <option value="dex" data-i18n="items.metric.dex">Dexterity</option>
+          <option value="int" data-i18n="items.metric.int">Intelligence</option>
+          <option value="vit" data-i18n="items.metric.vit">Vitality</option>
           <option value="skillLvl" data-i18n="items.metric.skillLvl">Nível da Skill</option>
         </select>
         <span class="muted">≥</span>

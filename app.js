@@ -54,8 +54,8 @@
     "poison damage": "poison_skill_dmg_percent",
     "critical strike chance": "critical_strike_chance_percent",
     "critical strike damage": "critical_strike_dmg_percent",
-    "spell critical chance": "critical_strike_chance_percent",
-    "spell critical damage": "critical_strike_dmg_percent",
+    "spell critical chance": "spell_crit_chance_percent",
+    "spell critical damage": "spell_crit_dmg_percent",
     "increased orbiting skill damage": "orbiting_skill_dmg_percent",
     "increased orbital spell damage": "orbital_spell_dmg_percent",
     "life replenish": "life_replenish_percent",
@@ -330,6 +330,8 @@
       enemyFrostbitten: Boolean(cfg.enemyFrostbitten),
       enemyPoisoned: Boolean(cfg.enemyPoisoned),
       enemyBurning: Boolean(cfg.enemyBurning),
+      enemyShadowburned: Boolean(cfg.enemyShadowburned),
+      enemyStasis: Boolean(cfg.enemyStasis),
       enemyArmorBreak: Boolean(cfg.enemyArmorBreak),
       crushingBlowStacks: Number.isFinite(Number(cfg.crushingBlowStacks)) ? Number(cfg.crushingBlowStacks) : 5
     };
@@ -391,6 +393,8 @@
         enemyFrozen: false,
         enemyPoisoned: false,
         enemyBurning: false,
+        enemyShadowburned: false,
+        enemyStasis: false,
         enemyArmorBreak: false,
         crushingBlowStacks: 5
       },
@@ -399,6 +403,7 @@
       incarnation: [],
       ether: [],
       treeSockets: {}, // { [incarnationNodeId]: gemKey }
+      notes: "",
       gear: {}, // { "slot:weapon": itemObj, "relic:0": ..., "charm:0": ... }
       rolls: {}, // { "slot:weapon": { statIdx: val } }
       stars: {}, // legado (mantido p/ compatibilidade)
@@ -1094,18 +1099,32 @@
     "to maximum mana": "mana_flat", "increased maximum mana": "mana_percent",
     "to strength": "strength_flat", "to dexterity": "dexterity_flat",
     "to intelligence": "intelligence_flat", "to vitality": "vitality_flat", "to energy": "energy_flat",
-    "to all attributes": "all_attributes_flat", "increased total strength": "strength_increase_percent",
-    "to all resistances": "all_resist_percent", "increased attack speed": "attack_speed_percent",
-    "increased movement speed": "movement_speed_percent", "increased faster cast rate": "faster_cast_rate_percent",
+    "to all attributes": "all_attributes_flat",
+    "increased total strength": "strength_increase_percent", "increased strength": "strength_increase_percent",
+    "to all resistances": "all_resist_percent", "to total all resistances": "all_resist_percent",
+    "to maximum all resistances": "max_all_resist_percent",
+    "increased attack speed": "attack_speed_percent", "increased total attack speed": "total_attack_speed_percent",
+    "increased movement speed": "movement_speed_percent", "increased total movement speed": "movement_speed_percent",
+    "increased faster cast rate": "faster_cast_rate_percent", "increased total faster cast rate": "total_faster_cast_rate_percent",
+    "to spell haste": "cooldown_recovery_percent",
     "increased life steal": "life_stolen_per_hit_percent", "increased mana steal": "mana_stolen_per_hit_percent",
+    "to mana replenish": "mana_replenish_percent", "life replenished per second": "life_per_second_flat",
     "increased physical damage": "enhanced_dmg_percent", "to physical damage": "additive_physical_dmg_flat",
     "increased critical strike damage": "critical_strike_dmg_percent",
-    "chance to critically strike": "critical_strike_chance_percent",
-    "chance for a deadly blow": "deadly_blow_chance_percent",
-    "to armor": "armor_flat", "to defense": "defense_base", "to attack rating": "attack_rating_flat",
-    "physical damage reduction": "reduced_physical_dmg_taken_percent",
+    "chance to critically strike": "critical_strike_chance_percent", "to critical strike chance": "critical_strike_chance_percent",
+    "chance to critically hit with spells": "spell_crit_chance_percent",
+    "increased spell critical damage": "spell_crit_dmg_percent",
+    "chance for a deadly blow": "deadly_blow_chance_percent", "chance for a crushing blow": "crushing_blow_chance_percent",
+    "armor break inflicted on hit": "target_defense_ignored_percent",
+    "to elemental break": "enemy_all_resist_percent",
+    "to armor": "armor_flat", "increased armor": "armor_increase_percent",
+    "to defense": "defense_base", "increased defense": "defense_percent",
+    "to attack rating": "attack_rating_flat", "increased total attack rating": "attack_rating_percent",
+    "physical damage reduction": "reduced_physical_dmg_taken_percent", "to physical damage reduction": "reduced_physical_dmg_taken_percent",
+    "magic damage taken reduced": "reduced_magic_dmg_taken_percent",
+    "chance to evade incoming damage": "dodge_chance_percent",
     "increased orbiting skill damage": "orbiting_skill_dmg_percent",
-    "increased orbital spell damage": "orbital_spell_dmg_percent",
+    "increased orbital spell damage": "orbital_spell_dmg_percent", "orbital spell damage": "orbital_spell_dmg_percent",
     "increased total magic find": "magic_find_percent"
   };
   for (const type of ["arcane", "cold", "fire", "lightning", "magic", "poison"]) {
@@ -2450,6 +2469,12 @@
       saveState();
       recalcAll();
       drawTreeNow();
+    } else if (socketPickerCtx.mode === "preview") {
+      if (pickerPreviewState) {
+        pickerPreviewState.sockets ||= [];
+        pickerPreviewState.sockets[socketPickerCtx.slotIdx] = gemId || "none";
+        renderPickerPreview();
+      }
     } else if (socketPickerCtx.mode === "item") {
       const { key, lbl, slotIdx } = socketPickerCtx;
       pushGearHistory(`Socket ${key}`);
@@ -2573,10 +2598,14 @@
           else delete state.rolls[k];
           if (typeof entry.stars === "number") state.stars[k] = entry.stars;
           else delete state.stars[k];
-          if (state.starMods) delete state.starMods[k];
-          if (Array.isArray(entry.sockets)) state.sockets[k] = [...entry.sockets];
+          if (Array.isArray(entry.starMods) && entry.starMods.length) {
+            state.starMods ||= {};
+            state.starMods[k] = entry.starMods.map(m => ({ ...m }));
+          } else if (state.starMods) delete state.starMods[k];
+          if (Array.isArray(entry.sockets) && entry.sockets.length) state.sockets[k] = [...entry.sockets];
           else delete state.sockets[k];
-          if (state.socketCounts) delete state.socketCounts[k];
+          if (typeof entry.socketCount === "number") { state.socketCounts ||= {}; state.socketCounts[k] = entry.socketCount; }
+          else if (state.socketCounts) delete state.socketCounts[k];
         } else {
           delete state.gear[k];
           delete state.rolls[k];
@@ -2598,13 +2627,28 @@
     if (!calc) return 0;
     switch (metric) {
       case "dps": return calc.dpsAvailable ? calc.estDps : null;
+      case "dotDps": return calc.estDotDps || 0;
       case "hp": return calc.hp;
       case "ehp": return calc.estEhp;
+      case "ehpPhys": return calc.ehpByType?.physical ?? calc.estEhp;
+      case "avoidEhp": return calc.avoidanceEhp ?? calc.estEhp;
+      case "armor": return calc.totalArmor;
+      case "avgRes": return calc.avgEffRes;
       case "fire": return calc.effFire;
       case "cold": return calc.effCold;
       case "light": return calc.effLight;
       case "arcane": return calc.effArcane;
       case "poison": return calc.effPoison;
+      case "crit": return calc.effCritChance;
+      case "ias": return calc.ias;
+      case "fcr": return calc.fcr;
+      case "lifeSteal": return calc.lifeSteal;
+      case "moveSpeed": return calc.moveSpeed;
+      case "mf": return calc.mf;
+      case "str": return calc.totalStr;
+      case "dex": return calc.totalDex;
+      case "int": return calc.totalInt;
+      case "vit": return calc.totalVit;
       case "skillLvl": return calc.skillEffLvl;
       default: return calc.estDps;
     }
@@ -2757,7 +2801,7 @@
       const dest = placements ? placements.get(e) : key;
       let sim = null;
       let diff = 0;
-      if (fits && (needSimAll || (!isRelic && baseCalc.dpsAvailable && e.st?.length))) {
+      if (fits && (needSimAll || (!isRelic && e.st?.length))) {
         sim = runCalc({ overrideKey: dest || key, item: catalogToItem(e, isRelic) });
         const sVal = getCalcMetric(sim, impactMetric);
         if (bMetric !== null && sVal !== null) diff = sVal - bMetric;
@@ -2789,13 +2833,21 @@
       const th = runes || (sp ? `<img src="${sp}" loading="lazy" />` : `<span>${isRelic ? "🩸" : "⚔️"}</span>`);
       let delta = "";
       if (r.fits && r.sim) {
-        if (sortMode === "impact") {
-          const isRes = ["fire", "cold", "light", "arcane", "poison"].includes(impactMetric);
-          if (r.diff !== 0) delta = `<div class="${r.diff > 0 ? "delta-up" : "delta-down"}">${r.diff > 0 ? "+" : ""}${fmtCompact(r.diff)}${isRes ? "pp" : ""} ${T(`items.metric.${impactMetric}`)}</div>`;
-        } else if (baseCalc.dpsAvailable && baseCalc.estDps > 0 && r.sim.dpsAvailable) {
-          const pct = Math.round(((r.sim.estDps - baseCalc.estDps) / baseCalc.estDps) * 100);
-          if (pct !== 0) delta = `<div class="${pct > 0 ? "delta-up" : "delta-down"}">${pct > 0 ? "+" : ""}${pct}% DPS</div>`;
+        const badges = [];
+        const ppMetrics = new Set(["avgRes", "fire", "cold", "light", "arcane", "poison", "crit", "ias", "fcr", "lifeSteal", "moveSpeed", "mf"]);
+        if (sortMode === "impact" && r.diff !== 0) {
+          const isPp = ppMetrics.has(impactMetric);
+          badges.push(`<span class="pick-badge ${r.diff > 0 ? "pos" : "neg"}">${r.diff > 0 ? "+" : ""}${fmtCompact(r.diff)}${isPp ? "pp" : ""} ${T(`items.metric.${impactMetric}`)}</span>`);
         }
+        if (baseCalc.dpsAvailable && baseCalc.estDps > 0 && r.sim.dpsAvailable && !(sortMode === "impact" && impactMetric === "dps")) {
+          const pct = Math.round(((r.sim.estDps - baseCalc.estDps) / baseCalc.estDps) * 100);
+          if (pct !== 0) badges.push(`<span class="pick-badge ${pct > 0 ? "pos" : "neg"}">${pct > 0 ? "+" : ""}${pct}% DPS</span>`);
+        }
+        if (baseCalc.estEhp > 0 && !(sortMode === "impact" && impactMetric === "ehp")) {
+          const ehpPct = Math.round(((r.sim.estEhp - baseCalc.estEhp) / baseCalc.estEhp) * 100);
+          if (ehpPct !== 0) badges.push(`<span class="pick-badge ${ehpPct > 0 ? "pos" : "neg"}">${ehpPct > 0 ? "+" : ""}${ehpPct}% eHP</span>`);
+        }
+        if (badges.length) delta = `<div class="pick-sub-badges">${badges.join("")}</div>`;
       }
       const isSel = pickerPreviewState?.candidate === e;
       return `
@@ -2827,6 +2879,7 @@
         (itemObj.st || []).forEach((st, i) => {
           if (hasRange(st)) initRolls[i] = Math.round((st.min1 + st.max1) / 2);
         });
+        const initBounds = getItemSocketBounds(itemObj, rec.dest || key, []);
         pickerPreviewState = {
           candidate: rec.entry,
           itemObj,
@@ -2834,7 +2887,10 @@
           isAugment: false,
           targetKey: rec.dest || key,
           rolls: initRolls,
-          stars: 0
+          stars: 0,
+          starMods: [],
+          sockets: [],
+          socketCount: initBounds.maxS
         };
         pickerGrid.querySelectorAll(".pick-card").forEach(x => x.classList.remove("selected"));
         b.classList.add("selected");
@@ -2852,15 +2908,25 @@
     const curItem = ps.isAugment ? state.augments?.[ps.targetKey]?.augment : state.gear[ps.targetKey];
 
     const baseCalc = runCalc();
+    function getPreviewActiveSockets() {
+      const { minS, maxS } = getItemSocketBounds(ps.itemObj, ps.targetKey, ps.starMods || []);
+      if (maxS <= 0) return { minS: 0, maxS: 0, active: 0 };
+      const cur = typeof ps.socketCount === "number" ? ps.socketCount : maxS;
+      const active = Math.max(minS, Math.min(maxS, Math.floor(cur)));
+      return { minS, maxS, active };
+    }
     let simCalc;
     if (ps.isAugment) {
       simCalc = runCalc(null, null, { [`augment:${ps.targetKey}`]: { augmentEntry: { augment: ps.candidate, level: ps.augLevel } } });
     } else {
+      const { active } = getPreviewActiveSockets();
       simCalc = runCalc({
         overrideKey: ps.targetKey,
         item: ps.itemObj,
         rolls: ps.rolls,
-        stars: ps.stars,
+        stars: 0,
+        starMods: ps.starMods || [],
+        sockets: (ps.sockets || []).slice(0, active),
         preserveEnhancements: false
       });
     }
@@ -2893,23 +2959,81 @@
         <div class="muted" style="font-size:11.5px;">${ps.candidate.d || ""}</div>
       `;
     } else {
+      const isEquipPreview = ps.targetKey.startsWith("slot:");
+      const { minS: pvMinS, maxS: pvMaxS, active: pvActiveS } = getPreviewActiveSockets();
       const rangedHtml = (ps.itemObj.st || []).map((st, idx) => {
+        if (isEquipPreview && st.sid === "socketed_flat") {
+          return `<div class="roll-row">• ${formatStatLine(st, pvActiveS)}</div>`;
+        }
         const baseVal = typeof ps.rolls[idx] === "number" ? ps.rolls[idx] : (st.min1 ?? 0);
-        const effVal = ps.targetKey.startsWith("slot:") && window.PoBEngine?.applyStarScaling
-          ? window.PoBEngine.applyStarScaling(st, baseVal, ps.stars, ps.itemObj.rarity)
-          : baseVal;
-        const starMark = effVal !== baseVal ? ` <span style="color:var(--gold);font-size:10px;">★</span>` : "";
-        if (!hasRange(st)) return `<div class="roll-row">• ${formatStatLine(st, effVal)}${starMark}</div>`;
+        if (!hasRange(st)) return `<div class="roll-row">• ${formatStatLine(st, baseVal)}</div>`;
         const step = Number.isInteger(st.min1) && Number.isInteger(st.max1) ? 1 : 0.1;
         return `
           <div class="roll-row ranged open" style="margin-bottom:3px;">
-            <div class="roll-top"><span class="pv-r-txt" data-ridx="${idx}">• ${formatStatLine(st, effVal)}${starMark}</span><span class="roll-rng">${st.min1}–${st.max1}</span></div>
-            <div class="roll-slider-box"><input type="range" class="roll-slider pv-roll-sl" data-ridx="${idx}" min="${st.min1}" max="${st.max1}" step="${step}" value="${baseVal}" /><span class="roll-rng pv-r-val" data-ridx="${idx}">${effVal}</span></div>
+            <div class="roll-top"><span class="pv-r-txt" data-ridx="${idx}">• ${formatStatLine(st, baseVal)}</span><span class="roll-rng">${st.min1}–${st.max1}</span></div>
+            <div class="roll-slider-box"><input type="range" class="roll-slider pv-roll-sl" data-ridx="${idx}" min="${st.min1}" max="${st.max1}" step="${step}" value="${baseVal}" /><span class="roll-rng pv-r-val" data-ridx="${idx}">${baseVal}</span></div>
           </div>
         `;
       }).join("") || (ps.itemObj.stats || []).map(s => `<div class="roll-row">• ${s}</div>`).join("");
 
-      controlsHtml = `<div style="max-height:150px;overflow-y:auto;">${rangedHtml}</div>`;
+      let pvEnhHtml = "";
+      if (isEquipPreview && ps.itemObj.rarity !== "runeword") {
+        const allScMods = window.SATANIC_CRYSTAL_MODS || [];
+        const cats = [...new Set(allScMods.map(m => m.cat))];
+        const buildOpts = selId => cats.map(cat => `<optgroup label="${cat}">${allScMods.filter(m => m.cat === cat).map(m => `<option value="${m.id}" ${m.id === selId ? "selected" : ""}>${m.name} (${m.min === m.max ? m.min : `${m.min}–${m.max}`}${m.unit})</option>`).join("")}</optgroup>`).join("");
+        const pvStars = ps.starMods || [];
+        const starRows = pvStars.map((sm, idx) => {
+          const def = window.SATANIC_CRYSTAL_BY_ID?.[sm.modId] || allScMods[0];
+          const curVal = Number.isFinite(Number(sm.value)) ? Number(sm.value) : (def ? Math.round((def.min + def.max) / 2) : 0);
+          return `
+            <div class="star-mod-row">
+              <div class="star-mod-top">
+                <span style="color:var(--gold);font-weight:700;">★${idx + 1}</span>
+                <select class="pob-select pv-sm-sel" data-pv-sm="${idx}">${buildOpts(def?.id)}</select>
+                <button type="button" class="pob-btn mini danger pv-sm-del" data-pv-sm="${idx}">✕</button>
+              </div>
+              ${def && def.max > def.min ? `<div class="star-mod-slider-row"><input type="range" class="pv-sm-sl" data-pv-sm="${idx}" min="${def.min}" max="${def.max}" step="1" value="${curVal}" /><span class="roll-rng pv-sm-val" data-pv-sm="${idx}">+${curVal}${def.unit}</span></div>` : ""}
+            </div>
+          `;
+        }).join("");
+        pvEnhHtml += `
+          <div class="star-mods-box" style="margin-top:6px;">
+            <div class="star-mods-head">
+              <span>★ Satanic Crystal (${pvStars.length}/5)</span>
+              <button type="button" id="pv-add-star" class="pob-btn mini gold" ${pvStars.length < 5 ? "" : "disabled"}>${T("stars.add")}</button>
+            </div>
+            ${starRows}
+          </div>
+        `;
+      }
+      if (isEquipPreview && pvMaxS > 0 && window.SOCKET_GEMS) {
+        const pvSocks = ps.sockets || [];
+        const slotsHtml = Array.from({ length: pvActiveS }, (_, i) => {
+          const gk = pvSocks[i] || "none";
+          const gv = gk !== "none" ? window.SOCKET_GEMS[gk] : null;
+          const sp = gv?.sprite ? getSpriteUrl(null, gv.sprite) : null;
+          return `
+            <button type="button" class="socket-slot-btn ${gv ? "filled" : ""}" data-pv-sock="${i}" title="${(gv ? gv.label : T("sockets.clickToEquip")).replace(/"/g, "&quot;")}">
+              <span class="socket-slot-icon">${sp ? `<img src="${sp}" alt="" />` : (gv ? "💎" : "○")}</span>
+              <span style="min-width:0;flex:1;"><div class="socket-slot-name">${gv ? (gv.name || gv.label.split(" ")[0]) : `S${i + 1}`}</div></span>
+            </button>
+          `;
+        }).join("");
+        pvEnhHtml += `
+          <div class="socket-section-box" style="margin-top:6px;">
+            <div class="socket-count-bar">
+              <span><strong>Sockets:</strong> ${pvActiveS} <span class="muted">(${pvMinS}–${pvMaxS})</span></span>
+              <div style="display:flex;gap:4px;">
+                <button type="button" id="pv-sock-minus" class="pob-btn mini" ${pvActiveS <= pvMinS ? "disabled" : ""}>−</button>
+                <button type="button" id="pv-sock-plus" class="pob-btn mini" ${pvActiveS >= pvMaxS ? "disabled" : ""}>+</button>
+              </div>
+            </div>
+            ${pvActiveS > 0 ? `<div class="socket-slots-grid">${slotsHtml}</div>` : ""}
+          </div>
+        `;
+      }
+
+      controlsHtml = `<div style="max-height:190px;overflow-y:auto;">${rangedHtml}${pvEnhHtml}</div>`;
     }
 
     function buildCompareRows(bCalc, sCalc) {
@@ -2934,11 +3058,14 @@
       if (ps.isAugment) {
         return runCalc(null, null, { [`augment:${ps.targetKey}`]: { augmentEntry: { augment: ps.candidate, level: ps.augLevel } } });
       }
+      const { active } = getPreviewActiveSockets();
       return runCalc({
         overrideKey: ps.targetKey,
         item: ps.itemObj,
         rolls: ps.rolls,
-        stars: ps.stars,
+        stars: 0,
+        starMods: ps.starMods || [],
+        sockets: (ps.sockets || []).slice(0, active),
         preserveEnhancements: false
       });
     }
@@ -3017,6 +3144,9 @@
 
     document.getElementById("pv-dest-slot")?.addEventListener("change", e => {
       ps.targetKey = e.target.value;
+      const { minS, maxS } = getItemSocketBounds(ps.itemObj, ps.targetKey, ps.starMods || []);
+      ps.socketCount = Math.max(minS, Math.min(maxS, ps.socketCount ?? maxS));
+      if (Array.isArray(ps.sockets) && ps.sockets.length > ps.socketCount) ps.sockets = ps.sockets.slice(0, ps.socketCount);
       renderPickerPreview();
     });
     document.getElementById("pv-aug-lvl")?.addEventListener("input", e => {
@@ -3043,6 +3173,69 @@
       });
     });
 
+    // Eventos de Estrelas (Satanic Crystal) e Sockets na Prévia
+    document.getElementById("pv-add-star")?.addEventListener("click", () => {
+      ps.starMods ||= [];
+      if (ps.starMods.length < 5) {
+        const def = window.SATANIC_CRYSTAL_MODS?.[1] || window.SATANIC_CRYSTAL_MODS?.[0];
+        ps.starMods.push({ modId: def.id, value: Math.round((def.min + def.max) / 2) });
+        renderPickerPreview();
+      }
+    });
+    pane.querySelectorAll(".pv-sm-sel").forEach(sel => {
+      sel.addEventListener("change", () => {
+        const idx = Number(sel.dataset.pvSm);
+        const def = window.SATANIC_CRYSTAL_BY_ID?.[sel.value];
+        if (!def || !ps.starMods?.[idx]) return;
+        ps.starMods[idx] = { modId: def.id, value: Math.round((def.min + def.max) / 2) };
+        const { minS, maxS } = getItemSocketBounds(ps.itemObj, ps.targetKey, ps.starMods);
+        ps.socketCount = Math.max(minS, Math.min(maxS, ps.socketCount ?? maxS));
+        if (Array.isArray(ps.sockets) && ps.sockets.length > ps.socketCount) ps.sockets = ps.sockets.slice(0, ps.socketCount);
+        renderPickerPreview();
+      });
+    });
+    pane.querySelectorAll(".pv-sm-sl").forEach(sl => {
+      sl.addEventListener("input", () => {
+        const idx = Number(sl.dataset.pvSm);
+        const val = Number(sl.value);
+        if (!ps.starMods?.[idx]) return;
+        ps.starMods[idx].value = val;
+        const def = window.SATANIC_CRYSTAL_BY_ID?.[ps.starMods[idx].modId];
+        const vEl = pane.querySelector(`.pv-sm-val[data-pv-sm="${idx}"]`);
+        if (vEl && def) vEl.textContent = `+${val}${def.unit}`;
+        renderDiffTableOnly(computePreviewSim());
+      });
+    });
+    pane.querySelectorAll(".pv-sm-del").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const idx = Number(btn.dataset.pvSm);
+        if (Array.isArray(ps.starMods)) ps.starMods.splice(idx, 1);
+        const { minS, maxS } = getItemSocketBounds(ps.itemObj, ps.targetKey, ps.starMods || []);
+        ps.socketCount = Math.max(minS, Math.min(maxS, ps.socketCount ?? maxS));
+        if (Array.isArray(ps.sockets) && ps.sockets.length > ps.socketCount) ps.sockets = ps.sockets.slice(0, ps.socketCount);
+        renderPickerPreview();
+      });
+    });
+    document.getElementById("pv-sock-minus")?.addEventListener("click", () => {
+      const { minS, active } = getPreviewActiveSockets();
+      if (active <= minS) return;
+      ps.socketCount = active - 1;
+      if (Array.isArray(ps.sockets) && ps.sockets.length > ps.socketCount) ps.sockets = ps.sockets.slice(0, ps.socketCount);
+      renderPickerPreview();
+    });
+    document.getElementById("pv-sock-plus")?.addEventListener("click", () => {
+      const { maxS, active } = getPreviewActiveSockets();
+      if (active >= maxS) return;
+      ps.socketCount = active + 1;
+      renderPickerPreview();
+    });
+    pane.querySelectorAll("[data-pv-sock]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const sidx = Number(btn.dataset.pvSock);
+        openSocketPicker({ mode: "preview", slotIdx: sidx, title: `${ps.itemObj.name} (Preview) — Socket ${sidx + 1}` });
+      });
+    });
+
     // Add to Build
     document.getElementById("pv-add-build")?.addEventListener("click", () => {
       if (ps.isAugment) {
@@ -3055,7 +3248,12 @@
         recalcAll();
         renderItemsView();
       } else {
-        equipPickerItem(pickerCtx.key, ps.targetKey, ps.itemObj, ps.rolls, false, ps.stars);
+        const { active } = getPreviewActiveSockets();
+        equipPickerItem(pickerCtx.key, ps.targetKey, ps.itemObj, ps.rolls, false, 0, {
+          starMods: ps.starMods || [],
+          sockets: (ps.sockets || []).slice(0, active),
+          socketCount: active
+        });
       }
     });
 
@@ -3067,11 +3265,14 @@
           label: `Aug: ${ps.candidate.n}`
         };
       } else {
+        const { active } = getPreviewActiveSockets();
         stagedBatch[ps.targetKey] = {
           item: ps.itemObj,
           rolls: { ...ps.rolls },
-          stars: ps.stars,
-          sockets: [],
+          stars: 0,
+          starMods: (ps.starMods || []).map(m => ({ ...m })),
+          sockets: (ps.sockets || []).slice(0, active),
+          socketCount: active,
           label: `${ps.itemObj.name}`
         };
       }
@@ -3080,7 +3281,7 @@
     });
   }
 
-  function equipPickerItem(key, destination, item, rolls, preserveEnhancements = false, starsOverride = null) {
+  function equipPickerItem(key, destination, item, rolls, preserveEnhancements = false, starsOverride = null, previewEnh = null) {
     pushGearHistory(`Equip ${item?.name || destination}`);
     // Só remove o slot original se for um charm que mudou de célula; para anéis/armas/relíquias trocadas via seletor de destino, preserva o outro slot!
     const movedCharm = key !== destination && key.startsWith("charm:");
@@ -3102,6 +3303,20 @@
     state.gear[destination] = item;
     if (rolls && Object.keys(rolls).length) state.rolls[destination] = { ...rolls };
     if (typeof starsOverride === "number" && starsOverride > 0) state.stars[destination] = starsOverride;
+    if (previewEnh) {
+      if (Array.isArray(previewEnh.starMods) && previewEnh.starMods.length) {
+        state.starMods ||= {};
+        state.starMods[destination] = previewEnh.starMods.map(m => ({ ...m }));
+      }
+      if (Array.isArray(previewEnh.sockets) && previewEnh.sockets.some(s => s && s !== "none")) {
+        state.sockets ||= {};
+        state.sockets[destination] = [...previewEnh.sockets];
+      }
+      if (typeof previewEnh.socketCount === "number") {
+        state.socketCounts ||= {};
+        state.socketCounts[destination] = previewEnh.socketCount;
+      }
+    }
     inspectedKey = destination;
     syncActiveSetupSnapshot();
     saveState();
@@ -3448,7 +3663,7 @@
           const hasOtherClassBuff = isClassBuff && buffs.some(b => b.isClassBuff && st.config.activeBuffs[b.id]);
           st.config.activeBuffs[id] = !hasOtherClassBuff;
         }
-        buffs.push({ id, name: meta.display, source, stats, isClassBuff });
+        buffs.push({ id, name: meta.display, source, stats, isClassBuff, isAura });
       }
     };
     for (const node of cls?.nodes || []) {
@@ -3465,8 +3680,8 @@
         const roll = overrideKey === overrideSwap?.overrideKey
           ? (overrideSwap.rolls?.[index] ?? (hasRange(stat) ? Math.round((stat.min1 + stat.max1) / 2) : stat.min1))
           : (typeof savedRoll === "number" ? savedRoll : (hasRange(stat) ? Math.round((stat.min1 + stat.max1) / 2) : (stat.min1 ?? 0)));
-        const grantsSkill = stat.sid === "grant_spell";
-        const triggersSkill = stat.sid?.startsWith("chance_when_") || stat.sid === "chance_after_each_kill";
+        const grantsSkill = stat.sid === "grant_spell" || stat.sid === "grant_aura";
+        const triggersSkill = stat.sid?.startsWith("chance_when_") || stat.sid === "chance_after_each_kill" || stat.sid === "chance_after_blocking";
         if ((!grantsSkill && !triggersSkill) || !(roll > 0)) return;
         const meta = SKILLS_META_BY_ID[stat.spell] || Object.values(SKILLS_META_BY_ID)
           .find(skill => normalizeSkillName(skill.display) === normalizeSkillName(stat.spell));
@@ -3635,6 +3850,7 @@
       diffPenalty: st.diffPenalty,
       config: st.config,
       characterLevel: st.level,
+      characterClass: getClassName(st.classId),
       attributes: st.attributes,
       buffs: buffs.filter(buff => st.config.activeBuffs?.[buff.id]),
       mainSkillInfo: resolveSkillForState(),
@@ -3658,6 +3874,8 @@
     return `<span class="origin-badge ${cls}">${T(key)}</span>`;
   }
 
+  let lastCalc = null;
+
   function recalcAll() {
     treeCalcBaseline = null;
     clearTreeHover();
@@ -3669,6 +3887,16 @@
       input.max = ATTRIBUTE_BUDGET - spent + current;
     });
     const t = runCalc();
+    lastCalc = t;
+    const cbStacksEl = document.getElementById("cfg-cb-stacks");
+    if (cbStacksEl) {
+      const maxCb = t.cbMaxStacks || 5;
+      cbStacksEl.max = String(maxCb);
+      if (document.activeElement !== cbStacksEl) {
+        const clamped = Math.max(0, Math.min(maxCb, Number(state.config.crushingBlowStacks ?? 5)));
+        cbStacksEl.value = String(clamped);
+      }
+    }
 
     // Sincronizar inputs de Hits/uso e alvo efetivo
     const mainInfo = resolveMainSkillInfo();
@@ -3783,10 +4011,12 @@
         [T("calcs.hitsPerUse"), `${t.hitsPerUse}× ${formatOriginBadge(t.hitsPerUseSource)}`, false, [], [{ value: t.hitsPerUse, source: T(`calcs.origin.${t.hitsPerUseSource}`), name: t.skillName, origin: t.hitsPerUseSource }]],
         [T("calcs.usesPerSec"), `${t.aps}/s (${t.rateSource.toUpperCase()}${t.effCooldown ? ` · CD ${t.effCooldown}s` : ""})`, false, ["attacks_per_second_base", "attack_speed_percent", "faster_cast_rate_percent", "cooldown_recovery_percent"]],
         [T("calcs.directDps"), t.dpsAvailable ? fmtCompact(t.estDps) : unavail, false, ["attack_dmg_base", "enhanced_dmg_percent", "attack_dmg_percent", "additive_physical_dmg_flat", "combat_damage_percent", "cond_bonus"], t.skillSources],
+        ...(t.estDotDps > 0 ? [[`Estimated DoT DPS (${t.dotType || "ailment"})`, `${fmtCompact(t.estDotDps)} ${formatOriginBadge("assumed")}`, false, ["ailment_damage_percent", "bleed_damage_percent", "burning_damage_percent", "poison_damage_percent", "frostbite_damage_percent", "shadowburn_damage_percent", "stasis_damage_percent", "ailment_critical_strike_chance_percent", "ailment_critical_strike_dmg_percent", "poison_tick_frequency_percent"]]] : []),
+        ...(t.summonDpsMult > 1 ? [["Summon / Sentry DPS Mult", `×${t.summonDpsMult.toFixed(2)}`, false, ["summon_dmg_percent", "summon_attack_speed_percent", "summon_amount_flat", "sentry_damage_percent", "sentry_attack_speed_percent", "sentry_amount", "guardian_damage_percent", "guardian_attack_speed_percent"]]] : []),
         [T("calcs.coverage"), covLabel, false, [], []],
         ...(t.projectilesEmitted ? [[T("calcs.projectiles"), `${t.projectilesEmitted}`, false, [], [{ value: t.projectilesEmitted, source: "Skill", name: "Emitted count (does not auto-multiply single-target hits)", origin: "documented" }]]] : []),
         ["Enhanced Damage %", `+${t.ed}%`, t.ed === 0, ["enhanced_dmg_percent", "physical_dmg_percent", "physical_skill_dmg_percent"]],
-        ["Attack Damage %", `+${t.attackDmgPct}%`, t.attackDmgPct === 0, ["attack_dmg_percent"]],
+        ["Attack Damage %", `+${t.attackDmgPct}%`, t.attackDmgPct === 0, ["attack_dmg_percent", "vitality_converted_to_attack_dmg_percent", "damage_from_resist"]],
         ["Additive Physical", r("additive_physical_dmg_flat"), r("additive_physical_dmg_flat") === 0, ["additive_physical_dmg_flat"]],
         ["Ignore Target Defense", `${t.ignoreDef}%`, t.ignoreDef === 0, ["target_defense_ignored_percent"]],
         ["+All / Phys Skills", `+${t.allSkills} / +${t.physSkills}`, (t.allSkills + t.physSkills) === 0, ["all_skills_flat", "all_skills_flat_class", "physical_skills_flat"]]
@@ -3796,8 +4026,8 @@
         ["Attack Speed %", `+${t.ias}%`, t.ias === 0, ["attack_speed_percent", "total_attack_speed_percent"]],
         ["Faster Cast Rate", `+${t.fcr}%`, t.fcr === 0, ["faster_cast_rate_percent", "total_faster_cast_rate_percent"]],
         ["Cooldown Recovery", `+${t.cdr}%`, t.cdr === 0, ["cooldown_recovery_percent"]],
-        ["Life Steal / Kill", `${t.lifeSteal}% / ${r("life_after_kill_flat")}`, t.lifeSteal === 0, ["life_stolen_per_hit_percent", "life_after_kill_flat"]],
-        ["Mana Steal / Kill", `${t.manaSteal}% / ${r("mana_after_kill_flat")}`, t.manaSteal === 0, ["mana_stolen_per_hit_percent", "mana_after_kill_flat"]],
+        ["Life Steal / Kill", `${t.lifeSteal}% / ${r("life_after_kill_flat")}`, t.lifeSteal === 0 && r("life_after_kill_flat") === 0, ["life_stolen_per_hit_percent", "life_after_kill_flat"]],
+        ["Mana Steal / Kill", `${t.manaSteal}% / ${r("mana_after_kill_flat")}`, t.manaSteal === 0 && r("mana_after_kill_flat") === 0, ["mana_stolen_per_hit_percent", "mana_after_kill_flat"]],
         ["Life Replenish / Regen", `${t.lifeReplenishPct}% (${t.lifeRegen}/s)`, t.lifeReplenishPct === 0 && t.lifeRegen <= 6, ["life_replenish_percent", "replenish_life_percent", "life_per_second_flat"]],
         ["Mana Replenish / Regen", `${t.manaReplenishPct}% (${t.manaRegen}/s)`, t.manaReplenishPct === 0 && t.manaRegen <= 6, ["mana_replenish_percent", "replenish_mana_percent", "mana_per_second_flat"]]
       ]},
@@ -3807,7 +4037,9 @@
         ["Deadly Blow Chance", `${t.deadlyChance}%`, t.deadlyChance === 0, ["deadly_blow_chance_percent"]],
         ["Crushing Blow Chance", `${t.crushing}%`, t.crushing === 0, ["crushing_blow_chance_percent"]],
         ["Open Wounds", `${r("open_wound_chance_percent")}%`, r("open_wound_chance_percent") === 0, ["open_wound_chance_percent"]],
-        ["Ailment Dmg / Crit", `${r("ailment_damage_percent")}% / ${r("ailment_critical_strike_chance_percent")}%`, r("ailment_damage_percent") === 0, ["ailment_damage_percent", "ailment_critical_strike_chance_percent"]],
+        ["Ailment Dmg / Crit", `${r("ailment_damage_percent")}% / ${r("ailment_critical_strike_chance_percent")}%`, r("ailment_damage_percent") === 0 && r("ailment_critical_strike_chance_percent") === 0, ["ailment_damage_percent", "ailment_critical_strike_chance_percent"]],
+        ["Extra Dmg Multiplier (Active)", `+${t.condBonusPct}% (×${(1 + t.condBonusPct / 100).toFixed(2)})`, t.condBonusPct === 0, ["cond_bonus", "combat_damage_percent"]],
+        ["Double Dmg / Multicast", `${t.doubleDmgChance || 0}% / ${t.multicastChance || 0}%`, (t.doubleDmgChance || 0) === 0 && (t.multicastChance || 0) === 0, ["double_damage_chance_percent", "multicast_chance_percent"]],
         ["Extra Dmg Stunned / Bleed", `${r("extra_dmg_to_stunned_percent")}% / ${r("extra_dmg_to_bleeding_percent")}%`, (r("extra_dmg_to_stunned_percent") + r("extra_dmg_to_bleeding_percent")) === 0, ["extra_dmg_to_stunned_percent", "extra_dmg_to_bleeding_percent"]]
       ]},
       { title: "Attributes & Economy", cls: "c-attr", rows: [
@@ -3822,7 +4054,8 @@
       ]},
       { title: "Life, Mana, Armour & eHP", cls: "c-def", rows: [
         ["Effective Hit Pool (Avg)", `${fmtCompact(t.estEhp)} ${formatOriginBadge("assumed")}`, false, ["life_flat", "vitality_flat", "defense_base", "reduced_physical_dmg_taken_percent"]],
-        ["eHP — Physical", fmtCompact(t.ehpByType?.physical || t.estEhp), false, ["life_flat", "defense_base", "reduced_physical_dmg_taken_percent"]],
+        ["eHP — c/ Avoidance (Block/Dodge)", `${fmtCompact(t.avoidanceEhp || t.estEhp)} ${formatOriginBadge("assumed")}`, (t.block + t.dodge) === 0, ["block_chance_base", "block_chance_percent", "dodge_chance_percent"]],
+        ["eHP — Physical", fmtCompact(t.ehpByType?.physical || t.estEhp), false, ["life_flat", "defense_base", "reduced_physical_dmg_taken_percent", "phys_dmg_taken_as_arcane_percent"]],
         ["eHP — Fire / Cold / Light", `${fmtCompact(t.ehpByType?.fire || 0)} / ${fmtCompact(t.ehpByType?.cold || 0)} / ${fmtCompact(t.ehpByType?.lightning || 0)}`, false, ["fire_resist_percent", "cold_resist_percent", "lightning_resist_percent", "all_resist_percent"]],
         ["eHP — Arcane / Poison", `${fmtCompact(t.ehpByType?.arcane || 0)} / ${fmtCompact(t.ehpByType?.poison || 0)}`, false, ["arcane_resist_percent", "poison_resist_percent", "all_resist_percent"]],
         ["Total Life", t.hp, false, ["life_flat", "life_percent", "vitality_flat"]],
@@ -3830,6 +4063,7 @@
         ["Armor (Defense)", `${t.totalArmor} (${t.armorMitPct}%)`, false, ["defense_base", "enhanced_defense_percent", "armor_flat"]],
         ["Physical Dmg Reduction", `${t.dr}%`, t.dr === 0, ["reduced_physical_dmg_taken_percent", "reduced_all_dmg_taken_percent"]],
         ["Magic Dmg Reduction", `${t.magicDr}%`, t.magicDr === 0, ["reduced_magic_dmg_taken_percent", "reduced_all_dmg_taken_percent"]],
+        ["Elem Absorb (F/C/L/A/P)", `${t.elemAbsorb?.fire || 0}%/${t.elemAbsorb?.cold || 0}%/${t.elemAbsorb?.lightning || 0}%/${t.elemAbsorb?.arcane || 0}%/${t.elemAbsorb?.poison || 0}%`, ((t.elemAbsorb?.fire || 0) + (t.elemAbsorb?.cold || 0) + (t.elemAbsorb?.lightning || 0) + (t.elemAbsorb?.arcane || 0) + (t.elemAbsorb?.poison || 0)) === 0, ["fire_dmg_absorbed_percent", "cold_dmg_absorbed_percent", "lightning_dmg_absorbed_percent", "arcane_dmg_absorbed_percent", "poison_dmg_absorbed_percent", "magic_dmg_absorbed_percent"]],
         ["Flat Dmg Reduced", r("reduced_dmg_taken_flat"), r("reduced_dmg_taken_flat") === 0, ["reduced_dmg_taken_flat"]]
       ]},
       { title: "5 Resistances & Avoidance", cls: "c-def", rows: [
@@ -3843,18 +4077,18 @@
         ["Cannot Be Frozen", r("cannot_be_frozen_none") > 0 ? "Yes" : "No", r("cannot_be_frozen_none") === 0, ["cannot_be_frozen_none"]]
       ]},
       { title: "Elemental & Magic Skills", cls: "c-off", rows: [
-        ["Magic Skill Dmg", `${r("magic_skill_dmg_percent")}%`, r("magic_skill_dmg_percent") === 0, ["magic_skill_dmg_percent"]],
-        ["Arcane / Cold Skill Dmg", `${r("arcane_skill_dmg_percent")}% / ${r("cold_skill_dmg_percent")}%`, (r("arcane_skill_dmg_percent") + r("cold_skill_dmg_percent")) === 0, ["arcane_skill_dmg_percent", "cold_skill_dmg_percent"]],
-        ["Fire / Poison Skill Dmg", `${r("fire_skill_dmg_percent")}% / ${r("poison_skill_dmg_percent")}%`, (r("fire_skill_dmg_percent") + r("poison_skill_dmg_percent")) === 0, ["fire_skill_dmg_percent", "poison_skill_dmg_percent"]],
+        ["Magic Skill Dmg", `${Math.round((r("magic_skill_dmg_percent") + (t.convMagicDmgPct || 0) + (t.convResDmgPct || 0)) * 10) / 10}%`, (r("magic_skill_dmg_percent") + (t.convMagicDmgPct || 0) + (t.convResDmgPct || 0)) === 0, ["magic_skill_dmg_percent", "intelligence_converted_to_magic_skill_dmg_percent", "vitality_converted_to_magic_skill_dmg_percent", "damage_from_resist"]],
+        ["Arcane / Cold Skill Dmg", `${Math.round((r("arcane_skill_dmg_percent") + (t.convElemByType?.arcane || 0)) * 10) / 10}% / ${Math.round((r("cold_skill_dmg_percent") + (t.convElemByType?.cold || 0)) * 10) / 10}%`, (r("arcane_skill_dmg_percent") + r("cold_skill_dmg_percent") + (t.convElemByType?.arcane || 0) + (t.convElemByType?.cold || 0)) === 0, ["arcane_skill_dmg_percent", "cold_skill_dmg_percent", "intelligence_converted_to_arcane_skill_dmg_percent", "cold_resist_converted_to_cold_skill_dmg_percent"]],
+        ["Fire / Poison Skill Dmg", `${Math.round((r("fire_skill_dmg_percent") + (t.convElemByType?.fire || 0)) * 10) / 10}% / ${Math.round((r("poison_skill_dmg_percent") + (t.convElemByType?.poison || 0)) * 10) / 10}%`, (r("fire_skill_dmg_percent") + r("poison_skill_dmg_percent") + (t.convElemByType?.fire || 0) + (t.convElemByType?.poison || 0)) === 0, ["fire_skill_dmg_percent", "poison_skill_dmg_percent", "intelligence_converted_to_fire_skill_dmg_percent", "poison_resist_converted_to_poison_skill_dmg_percent"]],
         ["Lightning Skill Dmg", `${r("lightning_skill_dmg_percent")}%`, r("lightning_skill_dmg_percent") === 0, ["lightning_skill_dmg_percent"]],
         ["Ignore All Enemy Res", `${r("enemy_all_resist_percent")}%`, r("enemy_all_resist_percent") === 0, ["enemy_all_resist_percent"]]
       ]},
       { title: "Summoned (Summons / Sentries / Guardians)", cls: "c-sum", rows: [
         ["Summon Damage / Life", `${r("summon_dmg_percent")}% / ${r("summon_life_percent")}%`, (r("summon_dmg_percent") + r("summon_life_percent")) === 0, ["summon_dmg_percent", "summon_life_percent"]],
-        ["Summon Res / DR", `${r("summon_all_resist_percent")}% / ${r("summon_reduced_dmg_taken_percent")}%`, r("summon_all_resist_percent") === 0, ["summon_all_resist_percent", "summon_reduced_dmg_taken_percent"]],
-        ["Summon Amount / IAS", `+${r("summon_amount_flat")} / ${r("summon_attack_speed_percent")}%`, r("summon_amount_flat") === 0, ["summon_amount_flat", "summon_attack_speed_percent"]],
-        ["Sentry Dmg / Amount", `${r("sentry_damage_percent")}% / +${r("sentry_amount")}`, r("sentry_damage_percent") === 0, ["sentry_damage_percent", "sentry_amount"]],
-        ["Guardian Dmg / IAS", `${r("guardian_damage_percent")}% / ${r("guardian_attack_speed_percent")}%`, r("guardian_damage_percent") === 0, ["guardian_damage_percent", "guardian_attack_speed_percent"]]
+        ["Summon Res / DR", `${r("summon_all_resist_percent")}% / ${r("summon_reduced_dmg_taken_percent")}%`, (r("summon_all_resist_percent") + r("summon_reduced_dmg_taken_percent")) === 0, ["summon_all_resist_percent", "summon_reduced_dmg_taken_percent"]],
+        ["Summon Amount / IAS", `+${r("summon_amount_flat")} / ${r("summon_attack_speed_percent")}%`, (r("summon_amount_flat") + r("summon_attack_speed_percent")) === 0, ["summon_amount_flat", "summon_attack_speed_percent"]],
+        ["Sentry Dmg / Amount", `${r("sentry_damage_percent")}% / +${r("sentry_amount")}`, (r("sentry_damage_percent") + r("sentry_amount")) === 0, ["sentry_damage_percent", "sentry_amount"]],
+        ["Guardian Dmg / IAS", `${r("guardian_damage_percent")}% / ${r("guardian_attack_speed_percent")}%`, (r("guardian_damage_percent") + r("guardian_attack_speed_percent")) === 0, ["guardian_damage_percent", "guardian_attack_speed_percent"]]
       ]}
     ];
 
@@ -4547,6 +4781,12 @@
   // ==================== WIRE UP EVENTS ====================
   function syncTopUI() {
     document.getElementById("build-name-input").value = state.name;
+    const notesEl = document.getElementById("build-notes-area");
+    const notesCnt = document.getElementById("notes-char-count");
+    if (notesEl && document.activeElement !== notesEl) {
+      notesEl.value = state.notes || "";
+    }
+    if (notesCnt) notesCnt.textContent = `${(state.notes || "").length} chars`;
     document.getElementById("char-level").value = state.level;
     document.getElementById("class-select").value = state.classId;
     document.getElementById("diff-select").value = String(state.diffPenalty);
@@ -4596,6 +4836,8 @@
     p.enemyFrostbitten = Boolean(state.config.enemyFrostbitten);
     p.enemyPoisoned = Boolean(state.config.enemyPoisoned);
     p.enemyBurning = Boolean(state.config.enemyBurning);
+    p.enemyShadowburned = Boolean(state.config.enemyShadowburned);
+    p.enemyStasis = Boolean(state.config.enemyStasis);
     p.enemyArmorBreak = Boolean(state.config.enemyArmorBreak);
     p.crushingBlowStacks = Number(state.config.crushingBlowStacks ?? 5);
     p.skillHits = Object.assign({}, state.skillHits || {});
@@ -4617,6 +4859,8 @@
     state.config.enemyFrostbitten = Boolean(target.enemyFrostbitten);
     state.config.enemyPoisoned = Boolean(target.enemyPoisoned);
     state.config.enemyBurning = Boolean(target.enemyBurning);
+    state.config.enemyShadowburned = Boolean(target.enemyShadowburned);
+    state.config.enemyStasis = Boolean(target.enemyStasis);
     state.config.enemyArmorBreak = Boolean(target.enemyArmorBreak);
     state.config.crushingBlowStacks = Number(target.crushingBlowStacks ?? 5);
     state.skillHits = Object.assign({}, target.skillHits || {});
@@ -5020,6 +5264,14 @@
       ? "Charms organized." : "No better layout found.";
   });
 
+  // Build Notes auto-save
+  document.getElementById("build-notes-area")?.addEventListener("input", e => {
+    state.notes = e.target.value;
+    const cnt = document.getElementById("notes-char-count");
+    if (cnt) cnt.textContent = `${state.notes.length} chars`;
+    saveState();
+  });
+
   // Picker modal + Sort + Post-swap Filters
   document.getElementById("picker-close").addEventListener("click", () => { pickerPreviewState = null; pickerModal.classList.remove("open"); });
   pickerModal.addEventListener("click", e => { if (e.target === pickerModal) { pickerPreviewState = null; pickerModal.classList.remove("open"); } });
@@ -5110,6 +5362,8 @@
     state.config.enemyFrostbitten = Boolean(target.enemyFrostbitten);
     state.config.enemyPoisoned = Boolean(target.enemyPoisoned);
     state.config.enemyBurning = Boolean(target.enemyBurning);
+    state.config.enemyShadowburned = Boolean(target.enemyShadowburned);
+    state.config.enemyStasis = Boolean(target.enemyStasis);
     state.config.enemyArmorBreak = Boolean(target.enemyArmorBreak);
     state.config.crushingBlowStacks = Number(target.crushingBlowStacks ?? 5);
     state.skillHits = Object.assign({}, target.skillHits || {});
@@ -5119,7 +5373,8 @@
   });
 
   document.getElementById("cfg-cb-stacks")?.addEventListener("input", e => {
-    const v = Math.max(0, Math.min(5, Math.floor(Number(e.target.value) || 0)));
+    const maxCb = lastCalc?.cbMaxStacks || 5;
+    const v = Math.max(0, Math.min(maxCb, Math.floor(Number(e.target.value) || 0)));
     state.config.crushingBlowStacks = v;
     syncActiveEncounterSnapshot();
     saveState();
