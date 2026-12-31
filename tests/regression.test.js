@@ -681,4 +681,12 @@ test("28. Preview overrideSwap supports Satanic Crystal starMods and sockets sim
   assert.strictEqual(sim.totalStr - base.totalStr, 25, "Perfect Ruby in preview swap must add +25 Strength");
 });
 
+test("29. skillWeaponBlocked disables direct DPS calculation (returns dpsAvailable=false, estDps=0)", () => {
+  const rOk = Engine.compute({ ...baseArgs, mainSkillInfo: { id: "testPhysSkill", name: "Test Slash", baseLvl: 1, meta: physSkillMeta, synergies: [] } });
+  const rBlocked = Engine.compute({ ...baseArgs, skillWeaponBlocked: true, mainSkillInfo: { id: "testPhysSkill", name: "Test Slash", baseLvl: 1, meta: physSkillMeta, synergies: [] } });
+  assert.ok(rOk.dpsAvailable && rOk.estDps > 0);
+  assert.strictEqual(rBlocked.dpsAvailable, false);
+  assert.strictEqual(rBlocked.estDps, 0);
+});
+
 console.log(`\nCompleted: ${passed} tests passed.`);

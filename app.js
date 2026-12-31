@@ -2036,6 +2036,7 @@
 
     pd.querySelectorAll(".pd-slot").forEach(bindSlotEl);
     listEl.querySelectorAll(".slot-list-row").forEach(bindSlotEl);
+    if (lastCalc?.restrictions) renderBuildWarnings(lastCalc.restrictions);
     renderItemInspector(inspectedKey, inspectedKey.split(":")[1].toUpperCase());
   }
 
@@ -3874,6 +3875,135 @@
     return passives;
   }
 
+  function evaluateEquipmentRestrictions(st, activeIncSet, mainSkillInfo, effectiveGearMap) {
+    const disabledSlots = new Set();
+    const warnings = [];
+    const hasHercules = activeIncSet.has(731);
+    const hasWargod = activeIncSet.has(737);
+    const HERCULES_TYPES = new Set(["Sword", "Mace", "Axe"]);
+    const MELEE_WEP_TOKENS = ["melee", "claw", "polearm", "chainsaw", "universal", "sword", "axe", "mace", "dagger", "flail", "hammer", "spear", "spellblade"];
+    const RANGED_WEP_TOKENS = ["bow", "crossbow", "gun", "throwing", "universal"];
+    const charLvl = Number(st.level) || 100;
+
+    // 1. Checar Required Level em cada slot equipado
+    for (const [key, item] of effectiveGearMap.entries()) {
+      if (!item || item.rarity === "empty" || item.rarity === "locked") continue;
+      const wep = ITEM_WEAPON_DETAILS?.[item.k];
+      const reqLvl = Number(item.lvl ?? wep?.level) || 0;
+      if (reqLvl > charLvl) {
+        disabledSlots.add(key);
+        warnings.push({
+          slotKey: key,
+          title: `${item.name} — Nível insuficiente`,
+          detail: `Requer nível ${reqLvl} (personagem está no nível ${charLvl}). Item ignorado no cálculo.`
+        });
+      }
+    }
+
+    // 2. Checar Two-Handed + Off-hand sem Hercules Grip (nó 731)
+    const mainWep = !disabledSlots.has("slot:weapon") ? effectiveGearMap.get("slot:weapon") : null;
+    const offItem = !disabledSlots.has("slot:offhand") ? effectiveGearMap.get("slot:offhand") : null;
+    const mainInfo = mainWep ? ITEM_WEAPON_DETAILS?.[mainWep.k] : null;
+    const offInfo = offItem ? ITEM_WEAPON_DETAILS?.[offItem.k] : null;
+    const mainIs2H = mainInfo?.hands === 2;
+    const offIs2H = offInfo?.hands === 2;
+
+    if (offItem && offItem.rarity !== "empty" && (mainIs2H || offIs2H)) {
+      if (mainIs2H && offIs2H) {
+        const bothHerculesValid = HERCULES_TYPES.has(mainInfo?.type) && HERCULES_TYPES.has(offInfo?.type);
+        if (!hasHercules) {
+          disabledSlots.add("slot:offhand");
+          warnings.push({
+            slotKey: "slot:offhand",
+            title: `Off-hand ignorada (${offItem.name})`,
+            detail: `Equipar duas armas de 2 mãos requer o nó "Hercules Grip" na Incarnation Tree. A Off-hand não está sendo somada no DPS/status.`
+          });
+        } else if (!bothHerculesValid) {
+          disabledSlots.add("slot:offhand");
+          warnings.push({
+            slotKey: "slot:offhand",
+            title: `Off-hand ignorada (${offItem.name})`,
+            detail: `"Hercules Grip" permite dual wield apenas de Swords, Maces e Axes de 2 mãos (${mainInfo?.type || "?"} + ${offInfo?.type || "?"}).`
+          });
+        }
+      } else if (mainIs2H) {
+        disabledSlots.add("slot:offhand");
+        warnings.push({
+          slotKey: "slot:offhand",
+          title: `Off-hand ignorada (${offItem.name})`,
+          detail: `A arma principal (${mainWep.name}) é de 2 mãos — a Off-hand não pode ser usada junto sem remover a arma 2H.`
+        });
+      } else if (offIs2H && !hasHercules) {
+        disabledSlots.add("slot:offhand");
+        warnings.push({
+          slotKey: "slot:offhand",
+          title: `Off-hand ignorada (${offItem.name})`,
+          detail: `Equipar uma arma de 2 mãos na Off-hand requer o nó "Hercules Grip" na Incarnation Tree.`
+        });
+      }
+    }
+
+    // 3. Checar incompatibilidade da arma principal com a Main Skill sem Wargod (nó 737)
+    let skillWeaponBlocked = false;
+    if (mainWep && mainWep.rarity !== "empty" && mainSkillInfo?.meta && !hasWargod) {
+      const tagsL = (mainSkillInfo.meta.tags || []).map(t => String(t).toLowerCase());
+      const reqMelee = tagsL.includes("melee") && !tagsL.includes("ranged");
+      const reqRanged = tagsL.includes("ranged") && !tagsL.includes("melee");
+      const combined = `${mainWep.sub || ""} ${mainInfo?.type || ""}`.toLowerCase();
+      if (reqMelee && !MELEE_WEP_TOKENS.some(tok => combined.includes(tok))) {
+        skillWeaponBlocked = true;
+        warnings.push({
+          slotKey: "slot:weapon",
+          title: `Arma incompatível com ${mainSkillInfo.name}`,
+          detail: `"${mainSkillInfo.name}" exige arma Melee, mas "${mainWep.name}" é ${mainInfo?.type || "Ranged/Spell"}. Aloque "Wargod" na Incarnation Tree ou troque a arma — DPS pausado.`
+        });
+      } else if (reqRanged && !RANGED_WEP_TOKENS.some(tok => combined.includes(tok))) {
+        skillWeaponBlocked = true;
+        warnings.push({
+          slotKey: "slot:weapon",
+          title: `Arma incompatível com ${mainSkillInfo.name}`,
+          detail: `"${mainSkillInfo.name}" exige arma Ranged, mas "${mainWep.name}" é ${mainInfo?.type || "Melee/Spell"}. Aloque "Wargod" na Incarnation Tree ou troque a arma — DPS pausado.`
+        });
+      }
+    }
+
+    return { disabledSlots, skillWeaponBlocked, warnings };
+  }
+
+  function renderBuildWarnings(restrictions) {
+    const warns = restrictions?.warnings || [];
+    const disabledSlots = restrictions?.disabledSlots || new Set();
+
+    // 1. Painel abaixo do inventário (aba Items)
+    const invBox = document.getElementById("gear-warnings-box");
+    if (invBox) {
+      invBox.hidden = warns.length === 0;
+      if (warns.length) {
+        invBox.innerHTML = `<div class="gear-warn-title">⚠️ Condições pendentes (${warns.length}) — itens inválidos estão sendo ignorados no cálculo:</div>` +
+          warns.map(w => `<div class="gear-warn-item">• <strong>${w.title}:</strong> ${w.detail}</div>`).join("");
+      }
+    }
+
+    // 2. Exclamação vermelha global no canto inferior direito (todas as telas)
+    const fab = document.getElementById("global-warning-fab");
+    const cnt = document.getElementById("global-warning-count");
+    const pop = document.getElementById("global-warning-pop");
+    if (fab && cnt && pop) {
+      fab.hidden = warns.length === 0;
+      cnt.textContent = String(warns.length);
+      if (warns.length) {
+        pop.innerHTML = `<div class="gear-warn-title" style="margin-bottom:5px;">⚠️ Alertas da Build (${warns.length})</div>` +
+          warns.map(w => `<div class="gear-warn-item" style="margin-bottom:4px;">• <strong>${w.title}:</strong> ${w.detail}</div>`).join("");
+      }
+    }
+
+    // 3. Destaque visual no paperdoll
+    document.querySelectorAll("#pob-paperdoll .pd-slot").forEach(el => {
+      const k = el.dataset.skey;
+      el.classList.toggle("slot-invalid", Boolean(k && disabledSlots.has(k)));
+    });
+  }
+
   function runCalc(overrideSwap = null, previewIncarnation = null, overrideSwaps = null, customState = null) {
     const st = customState || state;
     const isPreview = Boolean(overrideSwap || overrideSwaps || previewIncarnation !== null || customState);
@@ -3885,19 +4015,55 @@
       }
     }
 
+    const activeIncSet = new Set(previewIncarnation ?? st.incarnation ?? []);
+    const effectiveGearMap = new Map();
+    for (const [k] of SLOT_KEYS) {
+      const key = `slot:${k}`;
+      const sw = swapMap.get(key);
+      const it = sw ? sw.item : st.gear[key];
+      if (it && it.rarity !== "empty") effectiveGearMap.set(key, it);
+    }
+    CHARM_CELLS.forEach((_, i) => {
+      const key = `charm:${i}`;
+      const sw = swapMap.get(key);
+      const it = sw ? sw.item : st.gear[key];
+      if (it && it.rarity !== "empty") effectiveGearMap.set(key, it);
+    });
+
+    const resolveSkillForStateEarly = () => {
+      const cls = CLASS_TREES[st.classId];
+      if (!cls || !st.mainSkill) return null;
+      const sk = cls.nodes.find(n => String(n.i) === String(st.mainSkill));
+      if (!sk) return null;
+      const meta = window.SkillScaling.metadata(sk, cls.name);
+      return { name: sk.n, meta };
+    };
+    const restrictions = evaluateEquipmentRestrictions(st, activeIncSet, resolveSkillForStateEarly(), effectiveGearMap);
+    const disabledSlots = restrictions.disabledSlots;
+
     const equipped = [];
     for (const [k] of SLOT_KEYS) {
       const key = `slot:${k}`;
+      if (disabledSlots.has(key)) continue;
       if (st.gear[key] || swapMap.has(key)) {
         equipped.push({ overrideKey: key, item: st.gear[key] || { rarity: "empty", st: [] } });
       }
     }
     CHARM_CELLS.forEach((_, i) => {
       const key = `charm:${i}`;
+      if (disabledSlots.has(key)) return;
       if (st.gear[key] || swapMap.has(key)) {
         equipped.push({ overrideKey: key, item: st.gear[key] || swapMap.get(key)?.item });
       }
     });
+    const filteredOverrideSwap = (overrideSwap && disabledSlots.has(overrideSwap.overrideKey)) ? null : overrideSwap;
+    let filteredOverrideSwaps = overrideSwaps;
+    if (overrideSwaps && typeof overrideSwaps === "object" && disabledSlots.size > 0) {
+      filteredOverrideSwaps = {};
+      for (const [k, v] of Object.entries(overrideSwaps)) {
+        if (!disabledSlots.has(k)) filteredOverrideSwaps[k] = v;
+      }
+    }
     const relics = [0, 1, 2, 3, 4].map(i => {
       const sw = swapMap.get(`relic:${i}`);
       return sw ? sw.item : st.gear[`relic:${i}`];
@@ -3919,6 +4085,7 @@
     const itemAugments = [];
     for (const [k, lbl] of SLOT_KEYS) {
       const slotKey = `slot:${k}`;
+      if (disabledSlots.has(slotKey)) continue;
       const sw = swapMap.get(slotKey);
       const hasItem = sw ? (sw.item && sw.item.rarity !== "empty") : Boolean(st.gear[slotKey]);
       if (!hasItem) continue;
@@ -3963,13 +4130,12 @@
       return { id: skillId, name: sk.n, baseLvl: Math.max(1, parentRank || 1), meta, synergies, subskills, manualHitsPerUse: st.skillHits?.[skillId] };
     };
 
-    const activeIncSet = new Set(previewIncarnation ?? st.incarnation ?? []);
     const activeTreeSockets = {};
     for (const [nid, gk] of Object.entries(st.treeSockets || {})) {
       if (activeIncSet.has(Number(nid)) && gk && gk !== "none") activeTreeSockets[nid] = gk;
     }
 
-    return window.PoBEngine.compute({
+    const calcRes = window.PoBEngine.compute({
       incarnation: getTreeBonuses(previewIncarnation ?? st.incarnation, st.ether),
       treeSockets: activeTreeSockets,
       augments: itemAugments,
@@ -3983,11 +4149,12 @@
       config: st.config,
       characterLevel: st.level,
       characterClass: getClassName(st.classId),
+      skillWeaponBlocked: restrictions.skillWeaponBlocked,
       attributes: st.attributes,
       buffs: buffs.filter(buff => st.config.activeBuffs?.[buff.id]),
       mainSkillInfo: resolveSkillForState(),
-      overrideSwap,
-      overrideSwaps,
+      overrideSwap: filteredOverrideSwap,
+      overrideSwaps: filteredOverrideSwaps,
       getRollFn: getRollForState,
       hasRangeFn: hasRange,
       getStarsFn: (_, k) => st.stars?.[k] || 0,
@@ -3998,6 +4165,8 @@
         return (st.sockets?.[k] || []).slice(0, maxActive);
       }
     });
+    calcRes.restrictions = restrictions;
+    return calcRes;
   }
 
   function formatOriginBadge(origin) {
@@ -4020,6 +4189,7 @@
     });
     const t = runCalc();
     lastCalc = t;
+    renderBuildWarnings(t.restrictions);
     const cbStacksEl = document.getElementById("cfg-cb-stacks");
     if (cbStacksEl) {
       const maxCb = t.cbMaxStacks || 5;

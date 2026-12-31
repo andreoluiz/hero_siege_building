@@ -220,7 +220,7 @@ window.PoBEngine = (function () {
     stageId, equipped, relics, diffPenalty, config, mainSkillInfo,
     overrideSwap, overrideSwaps, getRollFn, hasRangeFn, getStarsFn, getStarModsFn, getSocketsFn,
     treeSockets = {},
-    characterLevel = 100, characterClass = null, attributes = {}, buffs = [], passives = [],
+    characterLevel = 100, characterClass = null, skillWeaponBlocked = false, attributes = {}, buffs = [], passives = [],
     augment = null, augmentLevel = 7, augments = [],
     incarnation = { stats: {}, resCap: 75, points: 0 }
   }) {
@@ -1006,7 +1006,7 @@ window.PoBEngine = (function () {
       };
     }
 
-    const dpsAvailable = Boolean(skillDamageKnown);
+    const dpsAvailable = Boolean(skillDamageKnown) && !skillWeaponBlocked;
     const avgHitBeforeDefRounded = dpsAvailable ? Math.max(0, Math.round(avgHitBeforeDef)) : 0;
     const avgHitRounded = dpsAvailable ? Math.max(0, Math.round(avgHitAfterDef)) : 0;
     // DPS direto = dano médio por acerto × acertos por uso × usos por segundo × Multicast × SummonMult. Zero acertos => 0 DPS!

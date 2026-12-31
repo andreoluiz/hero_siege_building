@@ -203,6 +203,7 @@
               <!-- Direita: Lista vertical de Slots (exatamente como Print 2!) -->
               <div class="slot-list-col" id="pob-slot-list"></div>
             </div>
+            <div id="gear-warnings-box" class="gear-warnings-box" hidden></div>
           </div>
 
           <!-- Painel Lateral de Edição de Rolls / Estrelas / Sockets -->
@@ -362,6 +363,15 @@
         </div>
       </section>
     </main>
+  </div>
+
+  <!-- ALERTA GLOBAL FLUTUANTE (CANTO INFERIOR DIREITO EM TODAS AS TELAS) -->
+  <div id="global-warning-fab" class="global-warning-fab" hidden>
+    <div id="global-warning-pop" class="global-warning-pop"></div>
+    <button type="button" id="global-warning-btn" class="global-warning-btn" aria-label="Build warnings">
+      <span class="gw-excl">!</span>
+      <span id="global-warning-count" class="gw-cnt">1</span>
+    </button>
   </div>
 
   <!-- MODAL: MANAGE SETUPS (PoB-STYLE) -->
