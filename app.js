@@ -23,6 +23,7 @@
     }));
   const SAVE_KEY = "hs_building_state_v1";
   const LIBRARY_KEY = "hs_building_library_v1";
+  const SEEDED_KEY = "hs_building_seeded_v1";
   const ATTRIBUTE_BUDGET = 400;
   const ATTRIBUTES = ["strength", "dexterity", "intelligence", "vitality", "energy"];
   const BUFF_STATS = {
@@ -317,7 +318,7 @@
   // Conjuntos de equipamento: guardam peças, rolls, estrelas, sockets e augments.
   // Classe, skills, subskills e árvores (Incarnation/Ether) são compartilhadas na build!
   const SETUP_KEYS = [
-    "gear", "rolls", "stars", "sockets", "augments", "augment", "augmentLevel"
+    "gear", "rolls", "stars", "starMods", "socketCounts", "sockets", "augments", "augment", "augmentLevel"
   ];
 
   function createDefaultEncounterProfiles(cfg = {}, diffPenalty = -50, skillHits = {}) {
@@ -397,10 +398,13 @@
       subskills: {}, // { "skillId:subIdx": pts }
       incarnation: [],
       ether: [],
+      treeSockets: {}, // { [incarnationNodeId]: gemKey }
       gear: {}, // { "slot:weapon": itemObj, "relic:0": ..., "charm:0": ... }
       rolls: {}, // { "slot:weapon": { statIdx: val } }
-      stars: {}, // { "slot:weapon": 0..5 }
-      sockets: {}, // { "slot:weapon": ["ruby", ...] }
+      stars: {}, // legado (mantido p/ compatibilidade)
+      starMods: {}, // { "slot:weapon": [{ modId, value }, ...] } — Satanic Crystal Modifiers reais
+      socketCounts: {}, // { "slot:weapon": count } — ajustável entre min..max do item
+      sockets: {}, // { "slot:weapon": ["gem_t5_ruby", ...] }
       augments: {}, // { "slot:weapon": { augment, level } }
       augment: null,
       augmentLevel: 7
@@ -416,6 +420,9 @@
     const def = defaultState();
     const merged = Object.assign({}, def, raw || {});
     merged.skillHits = Object.assign({}, raw?.skillHits || {});
+    merged.treeSockets = Object.assign({}, raw?.treeSockets || {});
+    merged.starMods = Object.assign({}, raw?.starMods || {});
+    merged.socketCounts = Object.assign({}, raw?.socketCounts || {});
     merged.augments = Object.assign({}, raw?.augments || {});
     if (raw?.augment && !Object.keys(merged.augments).length) {
       merged.augments["slot:weapon"] = { augment: raw.augment, level: Math.max(1, Math.min(7, Number(raw.augmentLevel) || 7)) };
@@ -471,32 +478,171 @@
     return merged;
   }
 
+  function buildGearFromBlueprint(setupBp) {
+    const gear = {};
+    const equipByKey = new Map(EQUIPMENT_CATALOG.map(e => [e.k, e]));
+    const relicByKey = new Map((typeof FULL_RELICS !== "undefined" ? FULL_RELICS : []).map(r => [r.k, r]));
+    const spriteOf = key => (typeof ITEM_SPRITES !== "undefined" && ITEM_SPRITES[key]) || null;
+
+    for (const [slot, itemKey] of Object.entries(setupBp.slots || {})) {
+      const entry = equipByKey.get(itemKey);
+      if (!entry) continue;
+      gear[`slot:${slot}`] = {
+        k: entry.k, name: entry.n, rarity: entry.r || "satanic",
+        tier: entry.tier || "", lvl: entry.lvl || null, drop: entry.drop || "",
+        s: entry.s || null, sprite: spriteOf(entry.k), st: entry.st || []
+      };
+    }
+
+    (setupBp.potions || []).forEach((itemKey, idx) => {
+      const entry = equipByKey.get(itemKey);
+      if (!entry) return;
+      gear[`potion:${idx}`] = {
+        k: entry.k, name: entry.n, rarity: entry.r || "satanic",
+        tier: entry.tier || "", lvl: entry.lvl || null, drop: entry.drop || "",
+        s: entry.s || null, sprite: spriteOf(entry.k), st: entry.st || []
+      };
+    });
+
+    (setupBp.relics || []).forEach((itemKey, idx) => {
+      const entry = relicByKey.get(itemKey);
+      if (!entry) return;
+      const stats = [];
+      if (entry.tn) stats.push(`${entry.tn}: ${entry.td || ""}`.trim());
+      if (entry.ln) stats.push(...entry.ln);
+      gear[`relic:${idx}`] = {
+        k: entry.k, name: entry.n, rarity: "satanic",
+        s: entry.s || null, sprite: spriteOf(entry.k), stats, st: []
+      };
+    });
+
+    for (const ch of (setupBp.charms || [])) {
+      const dbEntry = typeof HS_ITEMS_DB !== "undefined" ? HS_ITEMS_DB[ch.key] : null;
+      if (!dbEntry?.metadata) continue;
+      const m = dbEntry.metadata;
+      const cellIdx = CHARM_CELLS.findIndex(c => c.col === ch.col && c.row === ch.row);
+      if (cellIdx < 0) continue;
+      gear[`charm:${cellIdx}`] = {
+        k: m.tkey || ch.key,
+        name: m.name,
+        rarity: m.rarity === "Satanic Set" ? "set" : (m.rarity || "satanic").toLowerCase(),
+        tier: m.tier || "",
+        lvl: m.lvlreq || null,
+        sprite: spriteOf(m.tkey || ch.key),
+        st: dbEntry.stats || [],
+        width: m.Width || 1,
+        height: m.Height || 1
+      };
+    }
+    return gear;
+  }
+
+  function materializeStarterBuild(bp) {
+    const setups = (bp.setups || []).map(s => ({
+      id: s.id,
+      name: s.name,
+      data: {
+        gear: buildGearFromBlueprint(s),
+        rolls: {},
+        stars: {},
+        sockets: {},
+        augments: {},
+        augment: null,
+        augmentLevel: 7
+      }
+    }));
+    const activeSetup = setups.find(s => s.id === bp.activeSetupId) || setups[0];
+    const raw = {
+      name: bp.name,
+      classId: bp.classId,
+      level: bp.level ?? 100,
+      diffPenalty: bp.diffPenalty ?? -50,
+      mainSkillKey: bp.mainSkillKey || "",
+      attributes: bp.attributes || {},
+      config: bp.config || {},
+      skills: bp.skills || {},
+      subskills: bp.subskills || {},
+      incarnation: bp.incarnation || [],
+      ether: bp.ether || [],
+      gear: activeSetup ? activeSetup.data.gear : {},
+      activeSetupId: activeSetup ? activeSetup.id : "setup_1",
+      setups
+    };
+    return {
+      id: bp.id,
+      name: bp.name,
+      updatedAt: Date.now(),
+      data: hydrateState(raw)
+    };
+  }
+
+  function seedStarterBuilds(list) {
+    if (typeof STARTER_BUILD_BLUEPRINTS === "undefined" || !Array.isArray(STARTER_BUILD_BLUEPRINTS)) {
+      return list;
+    }
+    let seededIds = [];
+    try {
+      const raw = JSON.parse(localStorage.getItem(SEEDED_KEY) || "[]");
+      if (Array.isArray(raw)) seededIds = raw;
+    } catch {}
+    const seededSet = new Set(seededIds);
+    let changed = false;
+    for (const bp of STARTER_BUILD_BLUEPRINTS) {
+      const existing = list.find(b => b.id === bp.id);
+      if (existing) {
+        const hasSkills = Object.keys(existing.data?.skills || {}).length > 0;
+        const hasInc = (existing.data?.incarnation || []).length > 0;
+        if (!hasSkills && !hasInc) {
+          const fresh = materializeStarterBuild(bp);
+          existing.data = fresh.data;
+          existing.updatedAt = Date.now();
+          changed = true;
+        }
+        seededSet.add(bp.id);
+        continue;
+      }
+      if (seededSet.has(bp.id)) continue;
+      list.push(materializeStarterBuild(bp));
+      changed = true;
+      seededSet.add(bp.id);
+    }
+    if (changed || seededSet.size !== seededIds.length) {
+      try {
+        localStorage.setItem(SEEDED_KEY, JSON.stringify([...seededSet]));
+        if (changed) localStorage.setItem(LIBRARY_KEY, JSON.stringify(list));
+      } catch {}
+    }
+    return list;
+  }
+
   function loadLibrary() {
+    let list = [];
     try {
       const raw = localStorage.getItem(LIBRARY_KEY);
       if (raw) {
         const arr = JSON.parse(raw);
-        if (Array.isArray(arr)) return arr;
+        if (Array.isArray(arr)) list = arr;
       }
     } catch {}
     // Migrar build antiga de v1.0–v1.2 se o usuário já tinha editado algo
-    try {
-      const legacy = JSON.parse(localStorage.getItem(SAVE_KEY));
-      if (legacy && legacy.classId) {
-        const hasWork = Object.keys(legacy.gear || {}).length > 0 || Object.keys(legacy.skills || {}).length > 0;
-        if (hasWork) {
-          const migrated = [{
-            id: "b_" + Date.now(),
-            name: legacy.name || "Imported Build",
-            updatedAt: Date.now(),
-            data: hydrateState(legacy)
-          }];
-          localStorage.setItem(LIBRARY_KEY, JSON.stringify(migrated));
-          return migrated;
+    if (!list.length) {
+      try {
+        const legacy = JSON.parse(localStorage.getItem(SAVE_KEY));
+        if (legacy && legacy.classId) {
+          const hasWork = Object.keys(legacy.gear || {}).length > 0 || Object.keys(legacy.skills || {}).length > 0;
+          if (hasWork) {
+            list = [{
+              id: "b_" + Date.now(),
+              name: legacy.name || "Imported Build",
+              updatedAt: Date.now(),
+              data: hydrateState(legacy)
+            }];
+            localStorage.setItem(LIBRARY_KEY, JSON.stringify(list));
+          }
         }
-      }
-    } catch {}
-    return [];
+      } catch {}
+    }
+    return seedStarterBuilds(list);
   }
 
   function debounce(fn, waitMs = 140) {
@@ -544,11 +690,15 @@
   itemsAtlasImg.onload = () => {
     itemsAtlasReady = true;
     if (editorScreen.classList.contains("active")) {
+      if (activeView === "view-tree") drawTreeNow();
       if (activeView === "view-items") renderItemsView();
       if (activeView === "view-codex") renderCodexView();
       if (pickerModal?.classList.contains("open")) {
         renderPickerList();
         renderPickerPreview();
+      }
+      if (socketModal?.classList.contains("open")) {
+        renderSocketPickerGrid();
       }
     }
   };
@@ -1118,7 +1268,19 @@
       treeCtx.fill();
 
       const ar = hasImg && n.s ? tree.atlas[n.s] : null;
-      if (ar) {
+      const treeGemKey = (treeMode === "incarnation" && isAlloc && n.t === "jewelry") ? state.treeSockets?.[n.i] : null;
+      const treeGemObj = treeGemKey ? window.SOCKET_GEMS?.[treeGemKey] : null;
+      const treeGemRect = (treeGemObj?.sprite && itemsAtlasReady && window.ITEMS_ATLAS) ? window.ITEMS_ATLAS[treeGemObj.sprite] : null;
+
+      if (treeGemRect) {
+        treeCtx.save();
+        treeCtx.beginPath();
+        treeCtx.arc(n.x, n.y, r - 1.5, 0, Math.PI * 2);
+        treeCtx.clip();
+        const pad = r * 0.85;
+        treeCtx.drawImage(itemsAtlasImg, treeGemRect[0], treeGemRect[1], treeGemRect[2], treeGemRect[3], n.x - pad, n.y - pad, pad * 2, pad * 2);
+        treeCtx.restore();
+      } else if (ar) {
         treeCtx.save();
         treeCtx.beginPath();
         treeCtx.arc(n.x, n.y, r - 1.5, 0, Math.PI * 2);
@@ -1131,12 +1293,13 @@
 
       treeCtx.beginPath();
       treeCtx.arc(n.x, n.y, r, 0, Math.PI * 2);
-      treeCtx.lineWidth = isHover || previewColor ? 4.5 : (isAlloc || isMatch ? 3.2 : (isBig ? 2.4 : 1.6));
+      treeCtx.lineWidth = isHover || previewColor ? 4.5 : (treeGemObj ? 3.8 : (isAlloc || isMatch ? 3.2 : (isBig ? 2.4 : 1.6)));
       treeCtx.strokeStyle = previewColor || (
-        isHover ? (isLight ? "#d97706" : "#facc15")
+        treeGemObj ? "#38bdf8"
+        : (isHover ? (isLight ? "#d97706" : "#facc15")
         : (isMatch ? (isLight ? "#0284c7" : "#38bdf8")
         : (isAlloc ? (isBig ? (isLight ? "#b45309" : "#fbbf24") : "#dc2626")
-        : (isBig ? (isLight ? "#8c7250" : "#7c5e3a") : (isLight ? "#a89d88" : "#3d2e4a"))))
+        : (isBig ? (isLight ? "#8c7250" : "#7c5e3a") : (isLight ? "#a89d88" : "#3d2e4a")))))
       );
       treeCtx.stroke();
     }
@@ -1186,7 +1349,7 @@
     });
     const dpsDelta = next.estDps - treeCalcBaseline.estDps;
     const deltaClass = dpsDelta > 0 ? "delta-up" : dpsDelta < 0 ? "delta-down" : "muted";
-    const action = plan.removing ? "Remove" : "Allocate";
+    const action = plan.removing ? (hoveredTreeNode?.t === "jewelry" ? "Shift+Click: Remove" : "Remove") : "Allocate";
     return `<div class="tree-impact"><strong>${action} ${plan.changed.size} ${plan.changed.size === 1 ? "point" : "points"}</strong>
       <div class="tree-skill-impact">
         <strong>${next.skillName} DPS</strong>
@@ -1205,8 +1368,17 @@
         ? planIncarnationChange(node.i, state.incarnation) : null;
       if (node) {
         const allocated = (state[treeMode] || []).includes(node.i);
+        let socketHtml = "";
+        if (treeMode === "incarnation" && node.t === "jewelry") {
+          const gk = state.treeSockets?.[node.i];
+          const gObj = gk ? window.SOCKET_GEMS?.[gk] : null;
+          socketHtml = gObj
+            ? `<div style="margin-top:4px;color:#38bdf8;"><strong>💎 Equipado:</strong> ${gObj.label}</div><div class="muted" style="font-size:10.5px;">Clique para trocar • Shift+Clique para desalocar nó</div>`
+            : `<div class="muted" style="margin-top:4px;font-size:10.5px;">${allocated ? "Clique neste socket para equipar Gema / Runa / Cristal (Shift+Clique desaloca)" : "Aloque este nó para abrir o socket"}</div>`;
+        }
         treeTip.innerHTML = `<strong>${node.n || "Node"}</strong> <span class="muted">(${allocated ? "Allocated" : "Unallocated"})</span>
           ${(node.e || []).map(effect => `<div>${effect}</div>`).join("")}
+          ${socketHtml}
           ${incarnationPreview ? renderTreeImpact(incarnationPreview) : ""}`;
       }
       drawTree();
@@ -1255,9 +1427,21 @@
     const node = treeNodeAtPointer(e);
     if (!node) return;
     if (treeMode === "incarnation") {
+      const alreadyAlloc = (state.incarnation || []).includes(node.i);
+      if (node.t === "jewelry" && alreadyAlloc && !e.shiftKey) {
+        openSocketPicker({ mode: "tree", nodeId: node.i, title: `Incarnation Socket (#${node.i})` });
+        return;
+      }
       const plan = planIncarnationChange(node.i, state.incarnation);
       if (!plan) return;
       state.incarnation = plan.next;
+      // Limpar sockets de nós que foram desalocados
+      if (state.treeSockets) {
+        const nextSet = new Set(plan.next);
+        for (const nid of Object.keys(state.treeSockets)) {
+          if (!nextSet.has(Number(nid))) delete state.treeSockets[nid];
+        }
+      }
     } else {
       const allocated = new Set(state.ether || []);
       if (allocated.has(node.i)) allocated.delete(node.i);
@@ -1814,7 +1998,9 @@
         delete state.gear[key];
         delete state.rolls[key];
         delete state.stars[key];
+        if (state.starMods) delete state.starMods[key];
         delete state.sockets[key];
+        if (state.socketCounts) delete state.socketCounts[key];
         if (state.augments) delete state.augments[key];
         syncActiveSetupSnapshot();
         saveState();
@@ -1828,6 +2014,49 @@
     renderItemInspector(inspectedKey, inspectedKey.split(":")[1].toUpperCase());
   }
 
+  function getItemSocketBounds(item, key, starModsArr = []) {
+    if (!item || !key || !key.startsWith("slot:") || item.rarity === "runeword") return { minS: 0, maxS: 0 };
+    const sockSt = (item.st || []).find(s => s.sid === "socketed_flat");
+    let minS = 0;
+    let maxS = 0;
+    if (sockSt) {
+      minS = Math.max(0, Math.min(6, Number(sockSt.min1) || 0));
+      maxS = Math.max(minS, Math.min(6, Number(sockSt.max1 ?? sockSt.min1) || 0));
+    } else if (key === "slot:weapon" || key === "slot:offhand" || key === "slot:body" || key === "slot:helm") {
+      minS = 0;
+      maxS = 3;
+    }
+    const tinkeredCount = (starModsArr || []).filter(m => m && m.modId === "sc_tinkered_socket").length;
+    if (tinkeredCount > 0) {
+      minS = Math.min(6, minS + tinkeredCount);
+      maxS = Math.min(6, maxS + tinkeredCount);
+    }
+    return { minS, maxS };
+  }
+
+  function getActiveSocketCount(item, key, starModsArr = [], targetState = null) {
+    const st = targetState || state;
+    const { minS, maxS } = getItemSocketBounds(item, key, starModsArr);
+    if (maxS <= 0) return 0;
+    const saved = st.socketCounts?.[key];
+    if (typeof saved === "number" && Number.isFinite(saved)) {
+      return Math.max(minS, Math.min(maxS, Math.floor(saved)));
+    }
+    return maxS;
+  }
+
+  function clampItemSockets(it, key) {
+    const sm = Array.isArray(state.starMods?.[key]) ? state.starMods[key] : [];
+    const { minS, maxS } = getItemSocketBounds(it, key, sm);
+    if (state.socketCounts && typeof state.socketCounts[key] === "number") {
+      state.socketCounts[key] = Math.max(minS, Math.min(maxS, Math.floor(state.socketCounts[key])));
+    }
+    const active = getActiveSocketCount(it, key, sm);
+    if (Array.isArray(state.sockets?.[key]) && state.sockets[key].length > active) {
+      state.sockets[key] = state.sockets[key].slice(0, active);
+    }
+  }
+
   function renderItemInspector(key, lbl) {
     const box = document.getElementById("pob-item-inspector");
     const it = state.gear[key];
@@ -1835,32 +2064,33 @@
       box.innerHTML = `<p class="muted">Slot <strong>${lbl}</strong> vazio.<br/>Clique no slot para equipar um item.</p>`;
       return;
     }
-    const stars = state.stars[key] || 0;
     const isEquip = key.startsWith("slot:");
+    const starMods = Array.isArray(state.starMods?.[key]) ? state.starMods[key] : [];
+    const starsCount = starMods.length;
     const sprite = resolveItemSprite(it);
     const runes = it.rarity === "runeword" ? renderRuneSequence(it.k) : "";
     const thumb = runes || (sprite ? `<img src="${sprite}" alt="${it.name}" />` : `<span>⚔️</span>`);
 
     let rollHtml = "";
+    const activeSocketsForRoll = isEquip ? getActiveSocketCount(it, key, starMods) : 0;
     if (it.st && it.st.length) {
       rollHtml = it.st.map((st, idx) => {
+        if (isEquip && st.sid === "socketed_flat") {
+          return `<li class="roll-row">• ${formatStatLine(st, activeSocketsForRoll)}</li>`;
+        }
         const baseVal = getRoll("gear-5", key, idx, st);
-        const effVal = isEquip && window.PoBEngine?.applyStarScaling
-          ? window.PoBEngine.applyStarScaling(st, baseVal, stars, it.rarity)
-          : baseVal;
-        const scaledTag = effVal !== baseVal ? ` <span style="color:var(--gold);font-size:10px;" title="Base ${baseVal} (${stars}★ = +${stars * 10}%)">★</span>` : "";
         const rng = hasRange(st);
         const step = Number.isInteger(st.min1) && Number.isInteger(st.max1) ? 1 : it.rareJewelleryBase ? "any" : 0.1;
-        if (!rng) return `<li class="roll-row">• ${formatStatLine(st, effVal)}${scaledTag}</li>`;
+        if (!rng) return `<li class="roll-row">• ${formatStatLine(st, baseVal)}</li>`;
         return `
           <li class="roll-row ranged" data-ridx="${idx}">
             <div class="roll-top">
-              <span class="r-txt">• ${formatStatLine(st, effVal)}${scaledTag}</span>
+              <span class="r-txt">• ${formatStatLine(st, baseVal)}</span>
               <span class="roll-rng">🎛️ ${st.min1}–${st.max1}</span>
             </div>
             <div class="roll-slider-box">
               <input type="range" class="roll-slider" min="${st.min1}" max="${st.max1}" step="${step}" value="${baseVal}" data-ridx="${idx}" />
-              <span class="roll-rng r-val">${effVal}</span>
+              <span class="roll-rng r-val">${baseVal}</span>
             </div>
           </li>
         `;
@@ -1874,28 +2104,84 @@
 
     let extraHtml = "";
     if (isEquip) {
-      const sBtns = [0, 1, 2, 3, 4, 5].map(n =>
-        `<button type="button" class="star-btn ${n <= stars && n > 0 ? "lit" : (n === 0 && stars === 0 ? "lit" : "")}" data-st="${n}">${n === 0 ? "0★" : "★"}</button>`
-      ).join("");
-      const sockSt = (it.st || []).find(s => s.sid === "socketed_flat");
-      const maxS = sockSt ? Math.min(6, Number(sockSt.max1 || sockSt.min1 || 0)) : (key === "slot:weapon" || key === "slot:body" || key === "slot:helm" ? 3 : 0);
+      // 1. Estrelas reais (Satanic Crystal Modifiers)
+      const allScMods = window.SATANIC_CRYSTAL_MODS || [];
+      const cats = [...new Set(allScMods.map(m => m.cat))];
+      const buildModOptions = selectedId => cats.map(cat => {
+        const opts = allScMods.filter(m => m.cat === cat).map(m =>
+          `<option value="${m.id}" ${m.id === selectedId ? "selected" : ""}>${m.name} (${m.min === m.max ? m.min : `${m.min}–${m.max}`}${m.unit})</option>`
+        ).join("");
+        return `<optgroup label="${cat}">${opts}</optgroup>`;
+      }).join("");
+
+      const starRowsHtml = starMods.map((sm, idx) => {
+        const def = window.SATANIC_CRYSTAL_BY_ID?.[sm.modId] || allScMods[0];
+        const curVal = Number.isFinite(Number(sm.value)) ? Number(sm.value) : (def ? Math.round((def.min + def.max) / 2) : 0);
+        const hasRng = def && def.max > def.min;
+        return `
+          <div class="star-mod-row" data-sm-idx="${idx}">
+            <div class="star-mod-top">
+              <span style="color:var(--gold);font-weight:700;">★${idx + 1}</span>
+              <select class="pob-select sm-mod-sel" data-sm-idx="${idx}">${buildModOptions(def?.id)}</select>
+              <button type="button" class="pob-btn mini danger sm-mod-del" data-sm-idx="${idx}" title="Remover estrela">✕</button>
+            </div>
+            ${hasRng ? `
+              <div class="star-mod-slider-row">
+                <input type="range" class="sm-mod-sl" data-sm-idx="${idx}" min="${def.min}" max="${def.max}" step="1" value="${curVal}" />
+                <span class="roll-rng sm-mod-val" data-sm-idx="${idx}">+${curVal}${def.unit}</span>
+              </div>
+            ` : `<div class="muted" style="font-size:10.5px;">${def?.name || ""}</div>`}
+          </div>
+        `;
+      }).join("");
+
+      const canAddStar = it.rarity !== "runeword" && starMods.length < 5;
+      const starModsHtml = it.rarity === "runeword" ? "" : `
+        <div class="star-mods-box">
+          <div class="star-mods-head">
+            <span>★ Satanic Crystal (${starsCount}/5)</span>
+            <button type="button" id="insp-add-star" class="pob-btn mini gold" ${canAddStar ? "" : "disabled"}>+ ★ Estrela</button>
+          </div>
+          ${starRowsHtml || `<div class="muted" style="font-size:11px;">Nenhuma estrela adicionada. Clique em <strong>+ ★ Estrela</strong> para escolher um modificador de Satanic Crystal.</div>`}
+        </div>
+      `;
+
+      // 2. Sockets (controle Min..Max + Slots visuais que abrem Modal)
+      const { minS, maxS } = getItemSocketBounds(it, key, starMods);
+      const activeSockets = getActiveSocketCount(it, key, starMods);
       const curS = state.sockets[key] || [];
       let sockHtml = "";
       if (maxS > 0 && window.SOCKET_GEMS) {
-        const legacyOpts = Object.entries(window.SOCKET_GEMS).filter(([gk, gv]) => gk !== "none" && !gv.kind);
-        const runeOpts = Object.entries(window.SOCKET_GEMS).filter(([, gv]) => gv.kind === "rune");
-        const crystalOpts = Object.entries(window.SOCKET_GEMS).filter(([, gv]) => gv.kind === "crystal");
-        sockHtml = `<div class="sock-grid">` + Array.from({ length: maxS }, (_, i) => {
-          const ch = curS[i] || "none";
-          const renderOpt = ([gk, gv]) => `<option value="${gk}" ${ch === gk ? "selected" : ""}>S${i + 1}: ${gv.label}</option>`;
-          return `<select class="pob-select sock-sel" data-sidx="${i}">
-            <option value="none" ${ch === "none" ? "selected" : ""}>S${i + 1}: Vazio</option>
-            ${runeOpts.length ? `<optgroup label="Runes (${runeOpts.length})">${runeOpts.map(renderOpt).join("")}</optgroup>` : ""}
-            ${crystalOpts.length ? `<optgroup label="Crystals (${crystalOpts.length})">${crystalOpts.map(renderOpt).join("")}</optgroup>` : ""}
-            <optgroup label="Legacy Gems (${legacyOpts.length})">${legacyOpts.map(renderOpt).join("")}</optgroup>
-          </select>`;
-        }).join("") + `</div>`;
+        const slotsHtml = Array.from({ length: activeSockets }, (_, i) => {
+          const gk = curS[i] || "none";
+          const gv = gk !== "none" ? window.SOCKET_GEMS[gk] : null;
+          const sp = gv?.sprite ? getSpriteUrl(null, gv.sprite) : null;
+          const titleTxt = gv ? gv.label : "Clique para equipar Gema / Runa / Cristal";
+          return `
+            <button type="button" class="socket-slot-btn ${gv ? "filled" : ""}" data-open-sock="${i}" title="${titleTxt.replace(/"/g, "&quot;")}">
+              <span class="socket-slot-icon">${sp ? `<img src="${sp}" alt="" />` : (gv ? "💎" : "○")}</span>
+              <span style="min-width:0;flex:1;">
+                <div class="socket-slot-name">${gv ? (gv.name || gv.label.split(" ")[0]) : `Socket ${i + 1}`}</div>
+                <div class="muted" style="font-size:10px;">${gv ? (gv.tier ? `T${gv.tier} ${gv.kind || ""}` : (gv.kind || "Gem")) : "Vazio"}</div>
+              </span>
+            </button>
+          `;
+        }).join("");
+        sockHtml = `
+          <div class="socket-section-box">
+            <div class="socket-count-bar">
+              <span><strong>Sockets:</strong> ${activeSockets} <span class="muted">(min ${minS} – max ${maxS})</span></span>
+              <div style="display:flex;gap:4px;align-items:center;">
+                <button type="button" id="insp-sock-minus" class="pob-btn mini" ${activeSockets <= minS ? "disabled" : ""}>−</button>
+                <button type="button" id="insp-sock-plus" class="pob-btn mini" ${activeSockets >= maxS ? "disabled" : ""}>+</button>
+              </div>
+            </div>
+            ${activeSockets > 0 ? `<div class="socket-slots-grid">${slotsHtml}</div>` : `<div class="muted" style="font-size:11px;">0 sockets ativos. Clique em + para adicionar.</div>`}
+          </div>
+        `;
       }
+
+      // 3. Augment por item
       const augEntry = state.augments?.[key];
       const augObj = augEntry?.augment;
       const augLv = Math.max(1, Math.min(7, Number(augEntry?.level) || 7));
@@ -1916,14 +2202,14 @@
           </div>
           ${augObj ? `<div class="muted" style="font-size:11px;">${augStatSummary ? `${augStatSummary} — ` : ""}${augObj.d || ""}</div>` : ""}
         </div>`;
-      extraHtml = `<div class="stars-bar"><span>Stars (${stars}★ = +${stars * 10}%):</span><div>${sBtns}</div></div>${sockHtml}${augHtml}`;
+      extraHtml = `${starModsHtml}${sockHtml}${augHtml}`;
     }
 
     box.innerHTML = `
       <div class="insp-hero">
         <div class="insp-thumb">${thumb}</div>
         <div>
-          <div class="insp-title sl-val r-${it.rarity}">${it.name}${stars > 0 ? " " + "★".repeat(stars) : ""}</div>
+          <div class="insp-title sl-val r-${it.rarity}">${it.name}${starsCount > 0 ? " " + "★".repeat(starsCount) : ""}</div>
           <div class="insp-sub">${lbl}${it.tier ? " • Tier " + it.tier : ""}${it.drop ? " • " + it.drop : ""}</div>
           ${itemRequirementInfo(it, key.startsWith("slot:") ? key.slice(5) : key)}
         </div>
@@ -1941,32 +2227,82 @@
         if (!state.rolls[key]) state.rolls[key] = {};
         state.rolls[key][idx] = v;
         saveState();
-        const effV = isEquip && window.PoBEngine?.applyStarScaling
-          ? window.PoBEngine.applyStarScaling(it.st[idx], v, stars, it.rarity)
-          : v;
-        const scaledTag = effV !== v ? ` <span style="color:var(--gold);font-size:10px;" title="Base ${v} (${stars}★ = +${stars * 10}%)">★</span>` : "";
         const li = sl.closest(".roll-row");
-        li.querySelector(".r-txt").innerHTML = `• ${formatStatLine(it.st[idx], effV)}${scaledTag}`;
-        li.querySelector(".r-val").textContent = effV;
+        li.querySelector(".r-txt").textContent = `• ${formatStatLine(it.st[idx], v)}`;
+        li.querySelector(".r-val").textContent = v;
         recalcAll();
       });
     });
-    box.querySelectorAll(".star-btn").forEach(b => {
-      b.addEventListener("click", () => {
-        pushGearHistory(`Stars ${key}`);
-        state.stars[key] = Number(b.dataset.st);
-        syncActiveSetupSnapshot();
-        saveState(); recalcAll(); renderItemInspector(key, lbl);
+
+    // Eventos das Estrelas reais (Satanic Crystal Modifiers)
+    document.getElementById("insp-add-star")?.addEventListener("click", () => {
+      pushGearHistory(`Add Star ${key}`);
+      state.starMods ||= {};
+      state.starMods[key] ||= [];
+      if (state.starMods[key].length < 5) {
+        const def = window.SATANIC_CRYSTAL_MODS?.[1] || window.SATANIC_CRYSTAL_MODS?.[0];
+        state.starMods[key].push({ modId: def.id, value: Math.round((def.min + def.max) / 2) });
+      }
+      syncActiveSetupSnapshot(); saveState(); recalcAll(); renderItemInspector(key, lbl);
+    });
+    box.querySelectorAll(".sm-mod-sel").forEach(sel => {
+      sel.addEventListener("change", () => {
+        pushGearHistory(`Star Mod ${key}`);
+        const idx = Number(sel.dataset.smIdx);
+        const def = window.SATANIC_CRYSTAL_BY_ID?.[sel.value];
+        if (!def || !state.starMods?.[key]?.[idx]) return;
+        state.starMods[key][idx] = { modId: def.id, value: Math.round((def.min + def.max) / 2) };
+        clampItemSockets(it, key);
+        syncActiveSetupSnapshot(); saveState(); recalcAll(); renderItemInspector(key, lbl);
       });
     });
-    box.querySelectorAll(".sock-sel").forEach(sel => {
-      sel.addEventListener("change", () => {
-        pushGearHistory(`Socket ${key}`);
-        const i = Number(sel.dataset.sidx);
-        if (!state.sockets[key]) state.sockets[key] = [];
-        state.sockets[key][i] = sel.value;
-        syncActiveSetupSnapshot();
-        saveState(); recalcAll();
+    box.querySelectorAll(".sm-mod-sl").forEach(sl => {
+      sl.addEventListener("input", () => {
+        const idx = Number(sl.dataset.smIdx);
+        const val = Number(sl.value);
+        const entry = state.starMods?.[key]?.[idx];
+        if (!entry) return;
+        entry.value = val;
+        const def = window.SATANIC_CRYSTAL_BY_ID?.[entry.modId];
+        const vEl = box.querySelector(`.sm-mod-val[data-sm-idx="${idx}"]`);
+        if (vEl && def) vEl.textContent = `+${val}${def.unit}`;
+        syncActiveSetupSnapshot(); saveState(); recalcAll();
+      });
+    });
+    box.querySelectorAll(".sm-mod-del").forEach(btn => {
+      btn.addEventListener("click", () => {
+        pushGearHistory(`Remove Star ${key}`);
+        const idx = Number(btn.dataset.smIdx);
+        if (Array.isArray(state.starMods?.[key])) state.starMods[key].splice(idx, 1);
+        clampItemSockets(it, key);
+        syncActiveSetupSnapshot(); saveState(); recalcAll(); renderItemInspector(key, lbl);
+      });
+    });
+
+    // Eventos de quantidade de Sockets (Min..Max) e abertura do Modal Visual de Sockets
+    document.getElementById("insp-sock-minus")?.addEventListener("click", () => {
+      const { minS } = getItemSocketBounds(it, key, state.starMods?.[key] || []);
+      const cur = getActiveSocketCount(it, key, state.starMods?.[key] || []);
+      if (cur <= minS) return;
+      pushGearHistory(`Sockets ${key}`);
+      state.socketCounts ||= {};
+      state.socketCounts[key] = cur - 1;
+      clampItemSockets(it, key);
+      syncActiveSetupSnapshot(); saveState(); recalcAll(); renderItemInspector(key, lbl);
+    });
+    document.getElementById("insp-sock-plus")?.addEventListener("click", () => {
+      const { maxS } = getItemSocketBounds(it, key, state.starMods?.[key] || []);
+      const cur = getActiveSocketCount(it, key, state.starMods?.[key] || []);
+      if (cur >= maxS) return;
+      pushGearHistory(`Sockets ${key}`);
+      state.socketCounts ||= {};
+      state.socketCounts[key] = cur + 1;
+      syncActiveSetupSnapshot(); saveState(); recalcAll(); renderItemInspector(key, lbl);
+    });
+    box.querySelectorAll("[data-open-sock]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const sidx = Number(btn.dataset.openSock);
+        openSocketPicker({ mode: "item", key, lbl, slotIdx: sidx, title: `${it.name} — Socket ${sidx + 1}` });
       });
     });
     const inspPickAug = document.getElementById("insp-pick-augment");
@@ -2015,6 +2351,8 @@
       gear: state.gear || {},
       rolls: state.rolls || {},
       stars: state.stars || {},
+      starMods: state.starMods || {},
+      socketCounts: state.socketCounts || {},
       sockets: state.sockets || {},
       augments: state.augments || {},
       augment: state.augment || null,
@@ -2028,6 +2366,8 @@
     state.gear = copy.gear || {};
     state.rolls = copy.rolls || {};
     state.stars = copy.stars || {};
+    state.starMods = copy.starMods || {};
+    state.socketCounts = copy.socketCounts || {};
     state.sockets = copy.sockets || {};
     state.augments = copy.augments || {};
     state.augment = copy.augment || null;
@@ -2038,6 +2378,116 @@
     if (activeView === "view-items") renderItemsView();
     updateUndoRedoButtons();
   }
+
+  // ==================== MODAL VISUAL DE SOCKETS (GEMAS / CRISTAIS / RUNAS) ====================
+  const socketModal = document.getElementById("socket-picker-modal");
+  const socketSearch = document.getElementById("socket-picker-search");
+  const socketGrid = document.getElementById("socket-picker-grid");
+  let socketPickerCtx = null;
+  let socketFilterKind = "";
+  let socketFilterTier = "";
+
+  function openSocketPicker(ctx) {
+    socketPickerCtx = ctx;
+    socketFilterKind = "";
+    socketFilterTier = "";
+    if (socketSearch) socketSearch.value = "";
+    const titleEl = document.getElementById("socket-picker-title");
+    if (titleEl) titleEl.textContent = ctx.title || "Select Gem / Rune / Crystal";
+    document.querySelectorAll("#socket-kind-tabs .pob-btn").forEach(b => b.classList.toggle("active", b.dataset.skind === ""));
+    document.querySelectorAll("#socket-tier-tabs .pob-btn").forEach(b => b.classList.toggle("active", b.dataset.stier === ""));
+    renderSocketPickerGrid();
+    socketModal?.classList.add("open");
+    socketSearch?.focus();
+  }
+
+  function renderSocketPickerGrid() {
+    if (!socketGrid || !window.SOCKET_GEMS) return;
+    const q = (socketSearch?.value || "").trim().toLowerCase();
+    // Lista unificada (excluindo "none" e chaves legadas sem id próprio quando TIERED_GEMS_DB já existe)
+    const legacyKeys = new Set(["ruby", "emerald", "diamond", "amethyst", "skull", "onyx", "topaz"]);
+    const entries = Object.entries(window.SOCKET_GEMS).filter(([id, g]) => {
+      if (id === "none" || legacyKeys.has(id)) return false;
+      if (socketFilterKind && g.kind !== socketFilterKind) return false;
+      if (socketFilterTier && String(g.tier || "") !== socketFilterTier) return false;
+      if (q && !`${g.name || ""} ${g.label || ""} ${g.kind || ""} T${g.tier || ""}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    entries.sort((a, b) => {
+      const order = { gem: 0, rune: 1, crystal: 2 };
+      const oa = order[a[1].kind] ?? 3, ob = order[b[1].kind] ?? 3;
+      if (oa !== ob) return oa - ob;
+      if ((b[1].tier || 0) !== (a[1].tier || 0)) return (b[1].tier || 0) - (a[1].tier || 0);
+      return (a[1].name || "").localeCompare(b[1].name || "");
+    });
+
+    socketGrid.innerHTML = entries.map(([id, g]) => {
+      const sp = g.sprite ? getSpriteUrl(null, g.sprite) : null;
+      const tierBadge = g.tier ? `T${g.tier}${g.tierLabel ? ` · ${g.tierLabel}` : ""}` : (g.kind || "");
+      return `
+        <button type="button" class="pick-card" data-sock-id="${id}">
+          <div class="pick-thumb">${sp ? `<img src="${sp}" loading="lazy" />` : `<span>💎</span>`}</div>
+          <div class="pick-meta">
+            <div class="pick-name" style="color:${g.kind === "rune" ? "#fb923c" : (g.kind === "crystal" ? "#c084fc" : "#38bdf8")};">${g.name || id}</div>
+            <div class="pick-sub">${tierBadge} · ${g.label}</div>
+          </div>
+        </button>
+      `;
+    }).join("") || `<div class="muted" style="padding:14px;">Nenhuma gema, runa ou cristal encontrado para esse filtro.</div>`;
+
+    socketGrid.querySelectorAll(".pick-card").forEach(btn => {
+      btn.addEventListener("click", () => applySocketSelection(btn.dataset.sockId));
+    });
+  }
+
+  function applySocketSelection(gemId) {
+    if (!socketPickerCtx) return;
+    if (socketPickerCtx.mode === "tree") {
+      state.treeSockets ||= {};
+      if (!gemId || gemId === "none") delete state.treeSockets[socketPickerCtx.nodeId];
+      else state.treeSockets[socketPickerCtx.nodeId] = gemId;
+      saveState();
+      recalcAll();
+      drawTreeNow();
+    } else if (socketPickerCtx.mode === "item") {
+      const { key, lbl, slotIdx } = socketPickerCtx;
+      pushGearHistory(`Socket ${key}`);
+      state.sockets ||= {};
+      state.sockets[key] ||= [];
+      state.sockets[key][slotIdx] = gemId || "none";
+      syncActiveSetupSnapshot();
+      saveState();
+      recalcAll();
+      renderItemInspector(key, lbl);
+    }
+    socketModal?.classList.remove("open");
+  }
+
+  document.getElementById("socket-picker-close")?.addEventListener("click", () => socketModal?.classList.remove("open"));
+  socketModal?.addEventListener("click", e => { if (e.target === socketModal) socketModal.classList.remove("open"); });
+  socketSearch?.addEventListener("input", renderSocketPickerGrid);
+  document.getElementById("socket-picker-clear")?.addEventListener("click", () => applySocketSelection("none"));
+  document.querySelectorAll("#socket-kind-tabs .pob-btn").forEach(b => {
+    b.addEventListener("click", () => {
+      document.querySelectorAll("#socket-kind-tabs .pob-btn").forEach(x => x.classList.remove("active"));
+      b.classList.add("active");
+      socketFilterKind = b.dataset.skind || "";
+      if (socketFilterKind === "crystal" && socketFilterTier) {
+        socketFilterTier = "";
+        document.querySelectorAll("#socket-tier-tabs .pob-btn").forEach(x => x.classList.toggle("active", x.dataset.stier === ""));
+      }
+      renderSocketPickerGrid();
+    });
+  });
+  document.querySelectorAll("#socket-tier-tabs .pob-btn").forEach(b => {
+    b.addEventListener("click", () => {
+      document.querySelectorAll("#socket-tier-tabs .pob-btn").forEach(x => x.classList.remove("active"));
+      b.classList.add("active");
+      socketFilterTier = b.dataset.stier || "";
+      renderSocketPickerGrid();
+    });
+  });
 
   function pushGearHistory(label = "") {
     gearUndoStack.push({ label, snap: captureGearSnapshot() });
@@ -2123,13 +2573,17 @@
           else delete state.rolls[k];
           if (typeof entry.stars === "number") state.stars[k] = entry.stars;
           else delete state.stars[k];
+          if (state.starMods) delete state.starMods[k];
           if (Array.isArray(entry.sockets)) state.sockets[k] = [...entry.sockets];
           else delete state.sockets[k];
+          if (state.socketCounts) delete state.socketCounts[k];
         } else {
           delete state.gear[k];
           delete state.rolls[k];
           delete state.stars[k];
+          if (state.starMods) delete state.starMods[k];
           delete state.sockets[k];
+          if (state.socketCounts) delete state.socketCounts[k];
         }
       }
     }
@@ -2455,11 +2909,7 @@
         `;
       }).join("") || (ps.itemObj.stats || []).map(s => `<div class="roll-row">• ${s}</div>`).join("");
 
-      const canStar = ps.targetKey.startsWith("slot:") && ps.itemObj.rarity !== "runeword";
-      const starBtns = canStar
-        ? `<div class="stars-bar"><span>Stars (${ps.stars}★ = +${ps.stars * 10}%):</span><div>${[0,1,2,3,4,5].map(n => `<button type="button" class="star-btn pv-star-btn ${n <= ps.stars && n > 0 ? "lit" : (n === 0 && ps.stars === 0 ? "lit" : "")}" data-st="${n}">${n === 0 ? "0★" : "★"}</button>`).join("")}</div></div>`
-        : "";
-      controlsHtml = `<div style="max-height:150px;overflow-y:auto;">${rangedHtml}</div>${starBtns}`;
+      controlsHtml = `<div style="max-height:150px;overflow-y:auto;">${rangedHtml}</div>`;
     }
 
     function buildCompareRows(bCalc, sCalc) {
@@ -2592,12 +3042,6 @@
         renderDiffTableOnly(computePreviewSim());
       });
     });
-    pane.querySelectorAll(".pv-star-btn").forEach(btn => {
-      btn.addEventListener("click", () => {
-        ps.stars = Number(btn.dataset.st);
-        renderPickerPreview();
-      });
-    });
 
     // Add to Build
     document.getElementById("pv-add-build")?.addEventListener("click", () => {
@@ -2644,12 +3088,16 @@
       delete state.gear[key];
       delete state.rolls[key];
       delete state.stars[key];
+      if (state.starMods) delete state.starMods[key];
       delete state.sockets[key];
+      if (state.socketCounts) delete state.socketCounts[key];
     }
     delete state.rolls[destination];
     if (!preserveEnhancements) {
       delete state.stars[destination];
+      if (state.starMods) delete state.starMods[destination];
       delete state.sockets[destination];
+      if (state.socketCounts) delete state.socketCounts[destination];
     }
     state.gear[destination] = item;
     if (rolls && Object.keys(rolls).length) state.rolls[destination] = { ...rolls };
@@ -3168,8 +3616,15 @@
       return { id: skillId, name: sk.n, baseLvl: Math.max(1, parentRank || 1), meta, synergies, subskills, manualHitsPerUse: st.skillHits?.[skillId] };
     };
 
+    const activeIncSet = new Set(previewIncarnation ?? st.incarnation ?? []);
+    const activeTreeSockets = {};
+    for (const [nid, gk] of Object.entries(st.treeSockets || {})) {
+      if (activeIncSet.has(Number(nid)) && gk && gk !== "none") activeTreeSockets[nid] = gk;
+    }
+
     return window.PoBEngine.compute({
       incarnation: getTreeBonuses(previewIncarnation ?? st.incarnation, st.ether),
+      treeSockets: activeTreeSockets,
       augments: itemAugments,
       augment: st.augment,
       augmentLevel: st.augmentLevel || 7,
@@ -3188,7 +3643,12 @@
       getRollFn: getRollForState,
       hasRangeFn: hasRange,
       getStarsFn: (_, k) => st.stars?.[k] || 0,
-      getSocketsFn: (_, k) => st.sockets?.[k] || []
+      getStarModsFn: (_, k) => st.starMods?.[k] || [],
+      getSocketsFn: (_, k) => {
+        const it = st.gear?.[k];
+        const maxActive = getActiveSocketCount(it, k, st.starMods?.[k] || [], st);
+        return (st.sockets?.[k] || []).slice(0, maxActive);
+      }
     });
   }
 
@@ -3338,8 +3798,8 @@
         ["Cooldown Recovery", `+${t.cdr}%`, t.cdr === 0, ["cooldown_recovery_percent"]],
         ["Life Steal / Kill", `${t.lifeSteal}% / ${r("life_after_kill_flat")}`, t.lifeSteal === 0, ["life_stolen_per_hit_percent", "life_after_kill_flat"]],
         ["Mana Steal / Kill", `${t.manaSteal}% / ${r("mana_after_kill_flat")}`, t.manaSteal === 0, ["mana_stolen_per_hit_percent", "mana_after_kill_flat"]],
-        ["Life Replenish / Regen", `${t.lifeReplenishPct}% (${t.lifeRegen}/s)`, t.lifeReplenishPct === 0 && t.lifeRegen <= 6, ["life_replenish_percent", "life_per_second_flat"]],
-        ["Mana Replenish / Regen", `${t.manaReplenishPct}% (${t.manaRegen}/s)`, t.manaReplenishPct === 0 && t.manaRegen <= 6, ["mana_replenish_percent", "mana_per_second_flat"]]
+        ["Life Replenish / Regen", `${t.lifeReplenishPct}% (${t.lifeRegen}/s)`, t.lifeReplenishPct === 0 && t.lifeRegen <= 6, ["life_replenish_percent", "replenish_life_percent", "life_per_second_flat"]],
+        ["Mana Replenish / Regen", `${t.manaReplenishPct}% (${t.manaRegen}/s)`, t.manaReplenishPct === 0 && t.manaRegen <= 6, ["mana_replenish_percent", "replenish_mana_percent", "mana_per_second_flat"]]
       ]},
       { title: "Crits, Blows & Ailments", cls: "c-off", rows: [
         [T("calcs.critEligibility"), t.critEligible ? `${t.effCritChance}% (raw ${t.rawCrit}%, cap ${t.critCapPct}%)` : `${T("calcs.critIneligible")} (Spell: ${t.effCritChance}%)`, false, ["critical_strike_chance_percent", "crit_chance_percent", "spell_crit_chance_percent"]],
@@ -4508,7 +4968,11 @@
   });
 
   // Tree bottom controls
-  document.getElementById("tree-reset-btn").addEventListener("click", () => { state[treeMode] = []; saveState(); recalcAll(); drawTree(); });
+  document.getElementById("tree-reset-btn").addEventListener("click", () => {
+    state[treeMode] = [];
+    if (treeMode === "incarnation") state.treeSockets = {};
+    saveState(); recalcAll(); drawTree();
+  });
   document.getElementById("tree-center-btn").addEventListener("click", () => centerTreeCamera());
   document.getElementById("tree-zoom-in").addEventListener("click", () => { cams[treeMode].zoom = Math.min(1.6, cams[treeMode].zoom * 1.25); drawTree(); });
   document.getElementById("tree-zoom-out").addEventListener("click", () => { cams[treeMode].zoom = Math.max(0.1, cams[treeMode].zoom * 0.8); drawTree(); });
@@ -4525,7 +4989,7 @@
   document.getElementById("skills-reset-btn").addEventListener("click", () => { state.skills = {}; state.subskills = {}; saveState(); populateMainSkillSelect(); recalcAll(); renderSkillsView(); });
   document.getElementById("items-clear-all").addEventListener("click", () => {
     pushGearHistory("Clear All");
-    state.gear = {}; state.rolls = {}; state.stars = {}; state.sockets = {}; state.augments = {}; state.augment = null;
+    state.gear = {}; state.rolls = {}; state.stars = {}; state.starMods = {}; state.sockets = {}; state.socketCounts = {}; state.augments = {}; state.augment = null;
     syncActiveSetupSnapshot(); saveState(); recalcAll(); renderItemsView();
   });
   document.getElementById("btn-gear-undo")?.addEventListener("click", undoGear);
@@ -4586,7 +5050,7 @@
       if (state.augments) delete state.augments[pickerCtx.key];
       state.augment = null;
     } else {
-      delete state.gear[pickerCtx.key]; delete state.rolls[pickerCtx.key]; delete state.stars[pickerCtx.key]; delete state.sockets[pickerCtx.key];
+      delete state.gear[pickerCtx.key]; delete state.rolls[pickerCtx.key]; delete state.stars[pickerCtx.key]; if (state.starMods) delete state.starMods[pickerCtx.key]; delete state.sockets[pickerCtx.key]; if (state.socketCounts) delete state.socketCounts[pickerCtx.key];
       if (state.augments) delete state.augments[pickerCtx.key];
     }
     syncActiveSetupSnapshot();

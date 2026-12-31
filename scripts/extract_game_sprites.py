@@ -171,7 +171,7 @@ def collect_needed_sprites(repo_root: str) -> set:
     files = [
         "catalog_db.js", "charms_db.js", "rings_db.js", "amulets_db.js",
         "potions_db.js", "runeword_sprites.js", "rare_charms_db.js", "rare_jewellery_db.js",
-        "bosses_db.js", "keys_db.js"
+        "bosses_db.js", "keys_db.js", "satanic_crystal_db.js"
     ]
     for fn in files:
         p = os.path.join(repo_root, "data", fn)
@@ -187,9 +187,23 @@ def collect_needed_sprites(repo_root: str) -> set:
             needed.add(m)
         for m in re.findall(r'/([A-Za-z0-9_]+_spr)\.webp', txt):
             needed.add(m)
-    # Sprites extras de fontes de drop no Codex
-    for extra in ["Mimic_spr", "Soul_Pillar_spr", "Goblin_Treasure_Down_spr", "Boots_Developer_Boots_spr", "Vengeful_Sentinel_Walk_Down_spr"]:
+    # Sprites extras de fontes de drop no Codex + Runes + Tiered Gems + Crystals
+    for extra in [
+        "Mimic_spr", "Soul_Pillar_spr", "Goblin_Treasure_Down_spr",
+        "Boots_Developer_Boots_spr", "Vengeful_Sentinel_Walk_Down_spr",
+        "Satanic_Crystal_spr", "Demonic_Crystal_spr", "Jewel_Socket_High_spr"
+    ]:
         needed.add(extra)
+    for tier_p in ["Chipped_", "Flawed_", "", "Flawless_", "Perfect_"]:
+        for gem_n in ["Ruby", "Emerald", "Sapphire", "Diamond", "Amethyst", "Topaz", "Skull"]:
+            needed.add(f"{tier_p}{gem_n}_spr")
+    for rune_n in [
+        "Amn","Ber","Cham","Dol","El","Eld","Eth","Fal","Fawn","Flo","Gul","Hel",
+        "Io","Ist","Ith","Jah","Jol","Jord","Kek","Ko","Lem","Lo","Lum","Mal",
+        "Nef","Nju","Ohm","Ort","Pul","Ral","Shael","Sol","Sur","Sus","Tal",
+        "Thul","Tir","Um","Vex","Zod"
+    ]:
+        needed.add(f"Rune_{rune_n}_spr")
     return needed
 
 

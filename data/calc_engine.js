@@ -1,20 +1,48 @@
-// ==================== MOTOR DE CÁLCULO PoB v7 (S10 RULES + HITS/USE + TARGET DEFENSES + BATCH SWAPS) ====================
+// ==================== MOTOR DE CÁLCULO PoB v8 (REAL SATANIC CRYSTAL STARS + TIERED SOCKET MODAL + INCARNATION SOCKETS) ====================
 window.SOCKET_GEMS = {
-  none:    { label: "Vazio", stats: {} },
-  ruby:    { label: "Ruby (+25 STR / +35% ED)", stats: { strength_flat: 25, enhanced_dmg_percent: 35 } },
-  emerald: { label: "Emerald (+8% IAS / +5% Crit)", stats: { attack_speed_percent: 8, critical_strike_chance_percent: 5 } },
-  diamond: { label: "Diamond (+15% All Res)", stats: { all_resist_percent: 15 } },
-  amethyst:{ label: "Amethyst (+25 VIT / +250 Life)", stats: { vitality_flat: 25, life_flat: 250 } },
-  skull:   { label: "Skull (+3% Life Steal / +1% Mana Steal)", stats: { life_stolen_per_hit_percent: 3, mana_stolen_per_hit_percent: 1 } },
-  onyx:    { label: "Onyx (+4% Phys DR / +200 Def)", stats: { reduced_physical_dmg_taken_percent: 4, defense_base: 200 } },
-  topaz:   { label: "Topaz (+25% Magic Find / +15% Crit Dmg)", stats: { magic_find_percent: 25, critical_strike_dmg_percent: 15 } }
+  none:    { label: "Vazio", stats: {}, kind: "none", tier: 0, sprite: null },
+  ruby:    { label: "Ruby (+25 STR / +35% ED)", name: "Ruby", kind: "gem", tier: 3, sprite: "Ruby_spr", stats: { strength_flat: 25, enhanced_dmg_percent: 35 } },
+  emerald: { label: "Emerald (+8% IAS / +5% Crit)", name: "Emerald", kind: "gem", tier: 3, sprite: "Emerald_spr", stats: { attack_speed_percent: 8, critical_strike_chance_percent: 5 } },
+  diamond: { label: "Diamond (+15% All Res)", name: "Diamond", kind: "gem", tier: 3, sprite: "Diamond_spr", stats: { all_resist_percent: 15 } },
+  amethyst:{ label: "Amethyst (+25 VIT / +250 Life)", name: "Amethyst", kind: "gem", tier: 3, sprite: "Amethyst_spr", stats: { vitality_flat: 25, life_flat: 250 } },
+  skull:   { label: "Skull (+3% Life Steal / +1% Mana Steal)", name: "Skull", kind: "gem", tier: 3, sprite: "Skull_spr", stats: { life_stolen_per_hit_percent: 3, mana_stolen_per_hit_percent: 1 } },
+  onyx:    { label: "Onyx (+4% Phys DR / +200 Def)", name: "Onyx", kind: "gem", tier: 3, sprite: "Skull_spr", stats: { reduced_physical_dmg_taken_percent: 4, defense_base: 200 } },
+  topaz:   { label: "Topaz (+25% Magic Find / +15% Crit Dmg)", name: "Topaz", kind: "gem", tier: 3, sprite: "Topaz_spr", stats: { magic_find_percent: 25, critical_strike_dmg_percent: 15 } }
 };
+if (typeof window !== "undefined" && Array.isArray(window.TIERED_GEMS_DB)) {
+  for (const gm of window.TIERED_GEMS_DB) {
+    window.SOCKET_GEMS[gm.id] = gm;
+  }
+}
 if (typeof window !== "undefined" && window.SOCKET_ITEMS_DB) {
+  const RUNE_SPRITE_ALIAS = {
+    Ol: "El", Old: "Eld", Tor: "Tir", Naf: "Nef", Uth: "Ith", Tul: "Tal",
+    Rex: "Ral", Ert: "Ort", Thal: "Thul", Ymn: "Amn", Sal: "Sol", Nut: "Shael",
+    Del: "Dol", Co: "Ko", Fel: "Fal", Qi: "Ohm", Xo: "Lo", Drax: "Cham", Zed: "Zod"
+  };
   for (const r of (window.SOCKET_ITEMS_DB.runes || [])) {
-    window.SOCKET_GEMS[r.id] = { label: r.label, stats: r.stats || {}, kind: "rune", name: r.name };
+    const sprBase = RUNE_SPRITE_ALIAS[r.name] || r.name;
+    window.SOCKET_GEMS[r.id] = {
+      id: r.id,
+      label: r.label,
+      stats: r.stats || {},
+      kind: "rune",
+      tier: r.tier || 1,
+      name: r.name,
+      sprite: `Rune_${sprBase}_spr`
+    };
   }
   for (const c of (window.SOCKET_ITEMS_DB.crystals || [])) {
-    window.SOCKET_GEMS[c.id] = { label: c.label, stats: c.stats || {}, kind: "crystal", name: c.name };
+    if (c.id === "crystal_add_socket") continue;
+    window.SOCKET_GEMS[c.id] = {
+      id: c.id,
+      label: c.label,
+      stats: c.stats || {},
+      kind: "crystal",
+      tier: c.tier || 1,
+      name: c.name,
+      sprite: "Satanic_Crystal_spr"
+    };
   }
 }
 
@@ -93,23 +121,9 @@ window.PoBEngine = (function () {
     "poison damage": "poison_skill_dmg_flat"
   };
 
-  function isStarScalableStat(st, rarity) {
-    if (!st || !st.sid || rarity === "runeword") return false;
-    const sid = st.sid;
-    if (sid === "socketed_flat" || sid === "attacks_per_second_base") return false;
-    if (sid === "life_per_second_flat" || sid === "mana_per_second_flat") return false;
-    if (sid === "grant_spell" || sid.startsWith("chance_when_") || sid === "chance_after_each_kill") return false;
-    if (sid.includes("_skills_flat") || sid.includes("_based_on_level_")) return false;
-    if (sid.endsWith("_none")) return false;
-    return true;
-  }
-
-  function applyStarScaling(st, val, stars, rarity) {
-    const n = Number(val) || 0;
-    const s = Math.max(0, Math.min(5, Number(stars) || 0));
-    if (s <= 0 || !isStarScalableStat(st, rarity)) return n;
-    return Math.round(n * (1 + s * 0.1) * 10) / 10;
-  }
+  // Estrelas reais (Satanic Crystal Modifiers) adicionam modificadores específicos por estrela em vez de multiplicar stats base por +10%.
+  function isStarScalableStat() { return false; }
+  function applyStarScaling(st, val) { return Number(val) || 0; }
 
   function resolveHitsPerUse(mainSkillInfo, manualHitsPerUse) {
     if (manualHitsPerUse !== null && manualHitsPerUse !== undefined && manualHitsPerUse !== "") {
@@ -156,7 +170,8 @@ window.PoBEngine = (function () {
 
   function compute({
     stageId, equipped, relics, diffPenalty, config, mainSkillInfo,
-    overrideSwap, overrideSwaps, getRollFn, hasRangeFn, getStarsFn, getSocketsFn,
+    overrideSwap, overrideSwaps, getRollFn, hasRangeFn, getStarsFn, getStarModsFn, getSocketsFn,
+    treeSockets = {},
     characterLevel = 100, attributes = {}, buffs = [], passives = [],
     augment = null, augmentLevel = 7, augments = [],
     incarnation = { stats: {}, resCap: 75, points: 0 }
@@ -251,8 +266,7 @@ window.PoBEngine = (function () {
       } else if (keepEnhancements && typeof getStarsFn === "function") {
         stars = getStarsFn(stageId, entry.overrideKey) || 0;
       }
-      const starMult = item.rarity === "runeword" ? 1 : (1 + stars * 0.1);
-      const itemLabel = stars > 0 ? `${item.name} (${stars}★)` : item.name;
+      const itemLabel = item.name;
       const srcType = entry.overrideKey.startsWith("charm:") ? "Charm" : "Item";
 
       (item.st || []).forEach((st, idx) => {
@@ -265,7 +279,6 @@ window.PoBEngine = (function () {
           val = Number(getRollFn(stageId, entry.overrideKey, idx, st)) || 0;
         }
 
-        val = applyStarScaling(st, val, stars, item.rarity);
         if (st.sid === "attacks_per_second_base") {
           raw.attacks_per_second_base = Math.max(raw.attacks_per_second_base, val);
           if (!sources.attacks_per_second_base) sources.attacks_per_second_base = [];
@@ -274,6 +287,23 @@ window.PoBEngine = (function () {
           add(st.sid, val, srcType, itemLabel, "documented");
         }
       });
+
+      // Estrelas reais (Satanic Crystal Modifiers)
+      let starModsArr = [];
+      if (isSwapped && Array.isArray(sw.starMods)) {
+        starModsArr = sw.starMods;
+      } else if (keepEnhancements && typeof getStarModsFn === "function") {
+        starModsArr = getStarModsFn(stageId, entry.overrideKey) || [];
+      }
+      for (const sm of starModsArr) {
+        if (!sm || !sm.modId) continue;
+        const def = typeof window !== "undefined" ? window.SATANIC_CRYSTAL_BY_ID?.[sm.modId] : null;
+        if (!def || !def.sid || def.sid === "tinkered_socket") continue;
+        const mv = Number(sm.value);
+        if (Number.isFinite(mv) && mv !== 0) {
+          add(def.sid, mv, "Satanic Crystal", `${def.name} ★ · ${item.name}`, "documented");
+        }
+      }
 
       let sockArr = [];
       if (isSwapped && Array.isArray(sw.sockets)) {
@@ -286,6 +316,18 @@ window.PoBEngine = (function () {
         if (gem && gem.stats) {
           for (const [sid, v] of Object.entries(gem.stats)) {
             add(sid, v, "Socket", `${gem.name || gem.label.split(" ")[0]} · ${item.name}`, "documented");
+          }
+        }
+      }
+    }
+
+    // 1b. Sockets equipados nos nós Jewelry da Incarnation Tree
+    if (treeSockets && typeof treeSockets === "object") {
+      for (const [nodeId, gemKey] of Object.entries(treeSockets)) {
+        const gem = window.SOCKET_GEMS[gemKey];
+        if (gem && gem.stats) {
+          for (const [sid, v] of Object.entries(gem.stats)) {
+            add(sid, v, "Incarnation Socket", `${gem.name || gem.label.split(" ")[0]} · Node #${nodeId}`, "documented");
           }
         }
       }
@@ -512,8 +554,8 @@ window.PoBEngine = (function () {
     const ignoreDef = Math.round(g("target_defense_ignored_percent"));
     const lifeSteal = Math.round((g("life_stolen_per_hit_percent") + g("life_steal_percent")) * 10) / 10;
     const manaSteal = Math.round((g("mana_stolen_per_hit_percent") + g("mana_steal_percent")) * 10) / 10;
-    const lifeReplenishPct = Math.round(g("life_replenish_percent") * 10) / 10;
-    const manaReplenishPct = Math.round(g("mana_replenish_percent") * 10) / 10;
+    const lifeReplenishPct = Math.round((g("life_replenish_percent") + g("replenish_life_percent")) * 10) / 10;
+    const manaReplenishPct = Math.round((g("mana_replenish_percent") + g("replenish_mana_percent")) * 10) / 10;
     const lifeRegen = Math.round(g("life_per_second_flat") * Math.max(0, 1 + lifeReplenishPct / 100) * 10) / 10;
     const manaRegen = Math.round(g("mana_per_second_flat") * Math.max(0, 1 + manaReplenishPct / 100) * 10) / 10;
     const dodge = Math.round(g("dodge_chance_percent") * 10) / 10;

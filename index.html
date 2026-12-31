@@ -567,6 +567,36 @@
     </div>
   </div>
 
+  <!-- MODAL: SELETOR VISUAL DE SOCKETS (GEMAS / CRISTAIS / RUNAS) -->
+  <div id="socket-picker-modal" class="modal-backdrop">
+    <div class="modal-box" style="max-width:780px;">
+      <div class="modal-head">
+        <h3 id="socket-picker-title">Select Gem / Rune / Crystal</h3>
+        <button type="button" id="socket-picker-close" class="pob-btn mini">✕</button>
+      </div>
+      <div class="modal-bar">
+        <input type="text" id="socket-picker-search" class="pob-input" style="flex:1;" placeholder="Buscar gema, runa, cristal ou atributo (ex: Ruby, Ber, Strength, Resist)..." />
+        <button type="button" id="socket-picker-clear" class="pob-btn danger">Remover / Vazio</button>
+      </div>
+      <div class="rarity-bar" id="socket-kind-tabs">
+        <button type="button" class="pob-btn mini active" data-skind="">Todos</button>
+        <button type="button" class="pob-btn mini" data-skind="gem">💎 Gemas (T1–T5)</button>
+        <button type="button" class="pob-btn mini" data-skind="rune">🪨 Runas (T1–T4)</button>
+        <button type="button" class="pob-btn mini" data-skind="crystal">🔮 Cristais</button>
+      </div>
+      <div class="rarity-bar" id="socket-tier-tabs">
+        <span class="muted" style="font-size:11px;align-self:center;">Tier:</span>
+        <button type="button" class="pob-btn mini active" data-stier="">Todos</button>
+        <button type="button" class="pob-btn mini" data-stier="1">T1 (Chipped)</button>
+        <button type="button" class="pob-btn mini" data-stier="2">T2 (Flawed)</button>
+        <button type="button" class="pob-btn mini" data-stier="3">T3 (Normal)</button>
+        <button type="button" class="pob-btn mini" data-stier="4">T4 (Flawless)</button>
+        <button type="button" class="pob-btn mini" data-stier="5">T5 (Perfect)</button>
+      </div>
+      <div id="socket-picker-grid" class="picker-grid"></div>
+    </div>
+  </div>
+
   <!-- MODAL: COMPARAR DUAS BUILDS LADO A LADO -->
   <div id="compare-builds-modal" class="modal-backdrop">
     <div class="modal-box" style="max-width:780px;">
@@ -625,8 +655,10 @@
   <script src="data/codex_extra_db.js"></script>
   <script src="data/bosses_db.js"></script>
   <script src="data/items_atlas.js"></script>
+  <script src="data/satanic_crystal_db.js"></script>
   <script src="data/sockets_db.js"></script>
   <script src="data/calc_engine.js"></script>
+  <script src="data/starter_builds_db.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -42,7 +42,9 @@ function createSandbox() {
   loadScript("data/i18n.js");
   loadScript("data/skills_meta_db.js");
   loadScript("data/skill_scaling.js");
+  loadScript("data/satanic_crystal_db.js");
   loadScript("data/sockets_db.js");
+  loadScript("data/items_atlas.js");
   loadScript("data/calc_engine.js");
   return sandbox;
 }
@@ -355,6 +357,48 @@ test("14. eHP breakdown by damage type and preset isEstimate + physMitPct overri
   assert.strictEqual(rCustom.targetDef.isCustom, true);
   assert.strictEqual(rCustom.effTargetMitPct, 60);
   assert.ok(rCustom.avgHit < rPreset.avgHit);
+});
+
+test("15. Real Satanic Crystal stars apply exact rolled modifiers without legacy +10% inflation", () => {
+  const stStr = { sid: "strength_flat", min1: 100, max1: 200 };
+  assert.strictEqual(Engine.applyStarScaling(stStr, 150, 5, "satanic"), 150, "Legacy +10% star scaling must be disabled");
+  const rNoStar = Engine.compute({ ...baseArgs, mainSkillInfo: null });
+  const rWithStar = Engine.compute({
+    ...baseArgs,
+    mainSkillInfo: null,
+    getStarModsFn: (_, key) => key === "slot:weapon"
+      ? [{ modId: "sc_phys_sk", value: 3 }, { modId: "sc_all_res", value: 20 }, { modId: "sc_tinkered_socket", value: 1 }]
+      : []
+  });
+  assert.strictEqual(rWithStar.physSkills - rNoStar.physSkills, 3, "Satanic Crystal +3 Physical Skills must apply");
+  assert.strictEqual(rWithStar.effFire - rNoStar.effFire, 20, "Satanic Crystal +20 All Res must apply");
+  const physSkillSrc = (rWithStar.sources?.physical_skills_flat || []).find(x => x.source === "Satanic Crystal");
+  assert.ok(physSkillSrc && physSkillSrc.value === 3, "Must record Satanic Crystal as breakdown source");
+});
+
+test("16. Incarnation Tree socketed gems/runes/crystals apply stats as Incarnation Socket", () => {
+  const rBase = Engine.compute({ ...baseArgs, mainSkillInfo: null });
+  const rSock = Engine.compute({
+    ...baseArgs,
+    mainSkillInfo: null,
+    treeSockets: { "node_jewel_1": "gem_t5_ruby", "node_jewel_2": "gem_t5_diamond" }
+  });
+  assert.strictEqual(rSock.totalStr - rBase.totalStr, 25, "Perfect Ruby in Incarnation socket must add +25 Strength");
+  assert.strictEqual(rSock.effFire - rBase.effFire, 35, "Perfect Ruby (+20% Fire) + Perfect Diamond (+15% All) must add +35% Fire Res");
+  const strSrc = (rSock.sources?.strength_flat || []).find(x => x.source === "Incarnation Socket");
+  assert.ok(strSrc && strSrc.value === 25, "Must record Incarnation Socket as breakdown source");
+});
+
+test("17. Tiered Gems (35 across T1-T5), Satanic Crystal DB (62 mods), and all 37 Rune sprites resolve in ITEMS_ATLAS", () => {
+  assert.strictEqual(sb.TIERED_GEMS_DB.length, 35, "Expected 35 tiered gems (5 tiers x 7 families)");
+  assert.ok(sb.SATANIC_CRYSTAL_MODS.length >= 60, "Expected >= 60 Satanic Crystal modifiers");
+  assert.ok(sb.SATANIC_CRYSTAL_BY_ID["sc_tinkered_socket"], "Expected Tinkered Socket star modifier");
+  assert.ok(sb.SOCKET_GEMS["gem_t1_ruby"] && sb.SOCKET_GEMS["gem_t5_skull"], "Expected tiered gems registered in SOCKET_GEMS");
+  assert.strictEqual(sb.SOCKET_GEMS["crystal_add_socket"], undefined, "No-op crystal_add_socket must not be in SOCKET_GEMS");
+  const missingSprites = Object.values(sb.SOCKET_GEMS)
+    .filter(g => g && g.sprite && !sb.ITEMS_ATLAS[g.sprite])
+    .map(g => `${g.id}:${g.sprite}`);
+  assert.deepStrictEqual(missingSprites, [], `Missing socket sprites in ITEMS_ATLAS: ${missingSprites.join(", ")}`);
 });
 
 console.log(`\nCompleted: ${passed} tests passed.`);
