@@ -191,6 +191,8 @@ window.PoBEngine = (function () {
 
     const inc = incarnation || { stats: {}, resCap: 75, points: 0 };
     const charLvl = characterLevel;
+    const LEVEL_SCALING_CAP = 100;
+    const levelScaleLvl = Math.min(LEVEL_SCALING_CAP, Math.max(1, Number(charLvl) || 1));
 
     // Suporte unificado a single overrideSwap e batch overrideSwaps
     const swapMap = new Map();
@@ -507,19 +509,19 @@ window.PoBEngine = (function () {
       return out;
     }
 
-    // 4. Atributos
+    // 4. Atributos ("Based on Level" trava no nível 100)
     const allAttr = g("all_attributes_flat");
     const allAttrPct = g("all_attributes_percent");
-    const totalStr = Math.round((g("strength_flat") + allAttr + g("strength_based_on_level_flat") * charLvl) * (1 + (g("strength_increase_percent") + g("strength_percent") + allAttrPct) / 100));
-    const totalDex = Math.round((g("dexterity_flat") + allAttr + g("dexterity_based_on_level_flat") * charLvl) * (1 + (g("dexterity_increase_percent") + allAttrPct) / 100));
-    const totalInt = Math.round((g("intelligence_flat") + allAttr + g("intelligence_based_on_level_flat") * charLvl) * (1 + (g("intelligence_increase_percent") + allAttrPct) / 100));
-    const totalVit = Math.round((g("vitality_flat") + allAttr + g("vitality_based_on_level_flat") * charLvl) * (1 + (g("vitality_percent") + allAttrPct) / 100));
-    const totalEnergy = Math.round((g("energy_flat") + allAttr + g("energy_based_on_level_flat") * charLvl) * (1 + allAttrPct / 100));
+    const totalStr = Math.round((g("strength_flat") + allAttr + (g("strength_based_on_level_flat") + g("strength_based_on_level")) * levelScaleLvl) * (1 + (g("strength_increase_percent") + g("strength_percent") + allAttrPct) / 100));
+    const totalDex = Math.round((g("dexterity_flat") + allAttr + g("dexterity_based_on_level_flat") * levelScaleLvl) * (1 + (g("dexterity_increase_percent") + allAttrPct) / 100));
+    const totalInt = Math.round((g("intelligence_flat") + allAttr + g("intelligence_based_on_level_flat") * levelScaleLvl) * (1 + (g("intelligence_increase_percent") + allAttrPct) / 100));
+    const totalVit = Math.round((g("vitality_flat") + allAttr + (g("vitality_based_on_level_flat") + g("vitality_based_on_level")) * levelScaleLvl) * (1 + (g("vitality_percent") + allAttrPct) / 100));
+    const totalEnergy = Math.round((g("energy_flat") + allAttr + g("energy_based_on_level_flat") * levelScaleLvl) * (1 + allAttrPct / 100));
 
-    const defBase = g("defense_base") + g("armor_flat") + (g("defense_based_on_level_flat") + g("armor_based_on_level_flat")) * charLvl;
-    const defPct = g("enhanced_defense_percent") + g("defense_percent") + g("armor_increase_percent") + g("enhanced_defense_based_on_level_percent") * charLvl;
+    const defBase = g("defense_base") + g("armor_flat") + (g("defense_based_on_level_flat") + g("armor_based_on_level_flat")) * levelScaleLvl;
+    const defPct = g("enhanced_defense_percent") + g("defense_percent") + g("armor_increase_percent") + g("enhanced_defense_based_on_level_percent") * levelScaleLvl;
     const totalArmor = Math.round(defBase * (1 + defPct / 100));
-    const totalAR = Math.round((g("attack_rating_flat") + g("attack_rating_based_on_level_flat") * charLvl + totalDex * 5) * (1 + g("attack_rating_percent") / 100));
+    const totalAR = Math.round((g("attack_rating_flat") + g("attack_rating_based_on_level_flat") * levelScaleLvl + totalDex * 5) * (1 + g("attack_rating_percent") / 100));
 
     // 5. 5 Resistências
     const baseCap = inc.resCap + g("max_all_resist_percent");
@@ -536,7 +538,7 @@ window.PoBEngine = (function () {
     // 6. Ofensivos + Cálculo REAL da Main Skill Selecionada (S10 Rules)
     const allSkills = g("all_skills_flat") + g("all_skills_flat_class");
     const physSkills = g("physical_skills_flat") + g("melee_skills_flat");
-    const ed = Math.round(g("enhanced_dmg_percent") + g("enhanced_dmg_based_on_level_percent") * charLvl + g("physical_dmg_percent") + g("physical_skill_dmg_percent"));
+    const ed = Math.round(g("enhanced_dmg_percent") + (g("enhanced_dmg_based_on_level_percent") + g("enhanced_damage_based_on_level")) * levelScaleLvl + g("physical_dmg_percent") + g("physical_skill_dmg_percent"));
     const attackDmgPct = Math.round(g("attack_dmg_percent") + totalVit * (g("vitality_converted_to_attack_dmg_percent") / 100));
     const ias = Math.round(g("attack_speed_percent"));
     const totalIas = Math.round(g("total_attack_speed_percent"));
@@ -668,7 +670,7 @@ window.PoBEngine = (function () {
     // Defesas do alvo (presets marcados como estimativa + overrides por elemento)
     const targetDef = resolveTargetDefenses(cfg);
     const isPhysical = skillDmgType === "Physical";
-    const weaponAvg = g("attack_dmg_base") + (g("min_weapon_damage_flat") + g("max_weapon_damage_flat")) / 2 + g("attack_dmg_based_on_level_flat") * charLvl;
+    const weaponAvg = g("attack_dmg_base") + (g("min_weapon_damage_flat") + g("max_weapon_damage_flat")) / 2 + g("attack_dmg_based_on_level_flat") * levelScaleLvl;
     const flatPhys = g("additive_physical_dmg_flat") + g("physical_dmg_flat");
 
     // Frequência de uso (APS/FCR + limite de Cooldown com Skill Haste)
@@ -747,8 +749,8 @@ window.PoBEngine = (function () {
       : (hitsPerUse === 0 ? 0 : Math.round(avgHitAfterDef * hitsPerUse * rate));
 
     // 7. Vida, Mana e eHP (por tipo de dano)
-    const hp = Math.round((g("life_flat") + g("life_based_on_level_flat") * charLvl + totalVit * 18) * (1 + g("life_percent") / 100));
-    const mana = Math.round((g("mana_flat") + g("mana_based_on_level_flat") * charLvl + totalEnergy * 6) * (1 + g("mana_percent") / 100));
+    const hp = Math.round((g("life_flat") + (g("life_based_on_level_flat") + g("life_based_on_level")) * levelScaleLvl + totalVit * 18) * (1 + g("life_percent") / 100));
+    const mana = Math.round((g("mana_flat") + g("mana_based_on_level_flat") * levelScaleLvl + totalEnergy * 6) * (1 + g("mana_percent") / 100));
     const dr = Math.round(g("reduced_physical_dmg_taken_percent") + g("reduced_all_dmg_taken_percent") + g("dmg_reduction_percent"));
     const magicDr = Math.round(g("reduced_magic_dmg_taken_percent") + g("reduced_all_dmg_taken_percent"));
     const armorMit = Math.min(0.75, totalArmor / (totalArmor + 3500));
@@ -770,7 +772,7 @@ window.PoBEngine = (function () {
     ehpByType.average = estEhp;
 
     return {
-      raw, sources, getSources, diffPenalty, charLvl, incPts: inc.points, resCap: baseCap,
+      raw, sources, getSources, diffPenalty, charLvl, levelScaleLvl, incPts: inc.points, resCap: baseCap,
       skillName, skillEffLvl, skillDmgType, skillMultPct, skillDamageKnown, dpsAvailable,
       synergyBonusPct, skillSources, subskillPts, pentagramSources,
       hitsPerUse, hitsPerUseSource, projectilesEmitted, dpsCoverage,
@@ -790,7 +792,7 @@ window.PoBEngine = (function () {
       lifeSteal, manaSteal, lifeReplenishPct, manaReplenishPct, lifeRegen, manaRegen, dodge, dr, magicDr,
       fhr: Math.round(g("faster_hit_recovery_percent")),
       block: Math.round(g("block_chance_base") + g("block_chance_percent")),
-      mf: Math.round(g("magic_find_percent") + g("magic_find_based_on_level_percent") * charLvl),
+      mf: Math.round(g("magic_find_percent") + (g("magic_find_based_on_level_percent") + g("magic_find_based_on_level")) * levelScaleLvl),
       gf: Math.round(g("extra_gold_from_kills_percent") + g("gold_find_percent")),
       effArcane, effFire, effCold, effLight, effPoison, avgEffRes,
       hp, mana, estEhp, ehpByType
