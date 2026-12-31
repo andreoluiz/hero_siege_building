@@ -323,7 +323,11 @@ window.PoBEngine = (function () {
           if (!sources.attacks_per_second_base) sources.attacks_per_second_base = [];
           sources.attacks_per_second_base.push({ value: val, source: srcType, name: itemLabel, origin: "documented" });
         } else {
-          add(st.sid, val, srcType, itemLabel, "documented");
+          // Nos bancos do catálogo (Hero Siege), stats "*_based_on_level_*" armazenam o valor TOTAL no nível 100 (exceto Rare Jewellery / perLevel).
+          const effVal = (st.sid.includes("based_on_level") && !item.rareJewelleryBase && !st.perLevel)
+            ? (val / 100)
+            : val;
+          add(st.sid, effVal, srcType, itemLabel, "documented");
         }
       });
 
@@ -893,6 +897,7 @@ window.PoBEngine = (function () {
     const multicastChance = Math.min(100, Math.max(0, Math.round(g("multicast_chance_percent") * 10) / 10));
     const doubleDmgMult = 1 + doubleDmgChance / 100;
     const multicastMult = 1 + multicastChance / 100;
+    const totalDmgDealtMult = Math.max(0.1, 1 + g("total_damage_dealt_percent") / 100);
 
     // Multiplicadores de Summon / Sentry / Guardian (Onda 3)
     const mainTagsLower = (mainSkillInfo?.meta?.tags || []).map(t => String(t).toLowerCase());
@@ -934,7 +939,8 @@ window.PoBEngine = (function () {
         (1 + totalStr * 0.008) *
         critMult *
         (1 + Math.min(1, deadlyChance / 100) * (deadlyDmg / 100)) *
-        doubleDmgMult;
+        doubleDmgMult *
+        totalDmgDealtMult;
       avgHitAfterDef = avgHitBeforeDef * (1 - effPhysMit);
     } else {
       const elemKey = skillDmgType.toLowerCase();
@@ -954,7 +960,8 @@ window.PoBEngine = (function () {
         (1 + condBonusPct / 100) *
         (1 + totalInt * 0.009) *
         critMult *
-        doubleDmgMult;
+        doubleDmgMult *
+        totalDmgDealtMult;
       avgHitAfterDef = avgHitBeforeDef * (1 - effEnemyRes / 100);
     }
 

@@ -1125,7 +1125,8 @@
     "chance to evade incoming damage": "dodge_chance_percent",
     "increased orbiting skill damage": "orbiting_skill_dmg_percent",
     "increased orbital spell damage": "orbital_spell_dmg_percent", "orbital spell damage": "orbital_spell_dmg_percent",
-    "increased total magic find": "magic_find_percent"
+    "increased total magic find": "magic_find_percent",
+    "total damage dealt": "total_damage_dealt_percent"
   };
   for (const type of ["arcane", "cold", "fire", "lightning", "magic", "poison"]) {
     treeEffects[`increased ${type} skill damage`] = `${type}_skill_dmg_percent`;
@@ -2772,6 +2773,24 @@
     const charmOccupied = charmCandidates
       ? equippedCharms().filter(charm => charm.key !== key).reduce((mask, charm) => mask | charm.mask, 0n)
       : 0n;
+    const hasWargod = (state.incarnation || []).includes(737);
+    const activeMainSkill = resolveMainSkillInfo();
+    const mainTagsL = (activeMainSkill?.meta?.tags || []).map(t => String(t).toLowerCase());
+    const skillReqMelee = !hasWargod && mainTagsL.includes("melee") && !mainTagsL.includes("ranged");
+    const skillReqRanged = !hasWargod && mainTagsL.includes("ranged") && !mainTagsL.includes("melee");
+    const MELEE_WEP_TOKENS = ["melee", "claw", "polearm", "chainsaw", "universal", "sword", "axe", "mace", "dagger", "flail", "hammer", "spear", "spellblade"];
+    const RANGED_WEP_TOKENS = ["bow", "crossbow", "gun", "throwing", "universal"];
+    const isWeaponCompatibleWithSkill = it => {
+      if (!skillReqMelee && !skillReqRanged) return true;
+      const isShield = it.sub === "shield";
+      if (isShield) return true;
+      const wepInfo = ITEM_WEAPON_DETAILS?.[it.k];
+      const combined = `${it.sub || ""} ${wepInfo?.type || ""}`.toLowerCase();
+      if (skillReqMelee) return MELEE_WEP_TOKENS.some(tok => combined.includes(tok));
+      if (skillReqRanged) return RANGED_WEP_TOKENS.some(tok => combined.includes(tok));
+      return true;
+    };
+
     const rawList = isRelic
       ? FULL_RELICS.filter(r => !q || r.n.toLowerCase().includes(q) || (r.td || "").toLowerCase().includes(q))
       : (charmCandidates || EQUIPMENT_CATALOG).filter(it => {
@@ -2781,6 +2800,7 @@
           const slots = it.slots || [slot];
           const sm = slots.includes(fslot) || (fslot === "offhand" && slots.includes("weapon"));
           if (!sm) return false;
+          if ((fslot === "weapon" || fslot === "offhand") && !isWeaponCompatibleWithSkill(it)) return false;
           if (pickerRarity && it.r !== pickerRarity) return false;
           if (charmSizeQuery) {
             return it.width === Number(charmSizeQuery[1]) && it.height === Number(charmSizeQuery[2]);
@@ -3033,7 +3053,7 @@
         `;
       }
 
-      controlsHtml = `<div style="max-height:190px;overflow-y:auto;">${rangedHtml}${pvEnhHtml}</div>`;
+      controlsHtml = `<div style="flex:1 1 auto;min-height:210px;max-height:42vh;overflow-y:auto;margin-top:8px;padding-right:4px;">${rangedHtml}${pvEnhHtml}</div>`;
     }
 
     function buildCompareRows(bCalc, sCalc) {
@@ -3128,13 +3148,15 @@
       </div>
       ${rwInfoHtml}
       ${controlsHtml}
-      <table class="preview-diff-table">
-        <thead><tr><th>${T("items.col.stat")}</th><th>${T("items.col.current")}</th><th>${T("items.col.after")}</th><th>${T("items.col.diff")}</th></tr></thead>
-        <tbody id="pv-diff-tbody"></tbody>
-      </table>
-      <div class="muted" style="font-size:10.5px;">${T("items.clickDiffHint")}</div>
-      <div id="pv-source-diff" class="preview-source-box" hidden></div>
-      <div style="display:flex;gap:6px;margin-top:auto;padding-top:6px;">
+      <div style="margin-top:10px;display:flex;flex-direction:column;gap:6px;">
+        <table class="preview-diff-table">
+          <thead><tr><th>${T("items.col.stat")}</th><th>${T("items.col.current")}</th><th>${T("items.col.after")}</th><th>${T("items.col.diff")}</th></tr></thead>
+          <tbody id="pv-diff-tbody"></tbody>
+        </table>
+        <div class="muted" style="font-size:10.5px;">${T("items.clickDiffHint")}</div>
+        <div id="pv-source-diff" class="preview-source-box" hidden></div>
+      </div>
+      <div style="display:flex;gap:6px;margin-top:8px;padding-top:6px;">
         <button type="button" id="pv-add-build" class="pob-btn gold" style="flex:1;">✅ ${T("items.addToBuild")}</button>
         ${batchMode ? `<button type="button" id="pv-stage-batch" class="pob-btn">${T("items.queueBatch")}</button>` : ""}
       </div>

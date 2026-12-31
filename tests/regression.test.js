@@ -401,24 +401,27 @@ test("17. Tiered Gems (35 across T1-T5), Satanic Crystal DB (62 mods), and all 3
   assert.deepStrictEqual(missingSprites, [], `Missing socket sprites in ITEMS_ATLAS: ${missingSprites.join(", ")}`);
 });
 
-test("18. All based_on_level modifiers cap scaling at level 100 (Lv 250 === Lv 100)", () => {
+test("18. All based_on_level modifiers cap at level 100 and normalize catalog Lv100 totals (no 100x inflation)", () => {
   const lvlItem = [{
     overrideKey: "slot:weapon",
     item: {
-      name: "Level Scaler",
-      rarity: "satanic",
+      name: "The Light of Dawn",
+      rarity: "heroic",
       st: [
-        { sid: "strength_based_on_level_flat", min1: 0.35, max1: 0.35 },
-        { sid: "life_based_on_level_flat", min1: 5, max1: 5 },
-        { sid: "enhanced_dmg_based_on_level_percent", min1: 2, max1: 2 },
-        { sid: "attack_dmg_based_on_level_flat", min1: 1.5, max1: 1.5 },
-        { sid: "magic_find_based_on_level_percent", min1: 0.5, max1: 0.5 }
+        { sid: "strength_based_on_level_flat", min1: 35, max1: 35 },
+        { sid: "vitality_based_on_level_flat", min1: 65, max1: 65 },
+        { sid: "life_based_on_level_flat", min1: 500, max1: 500 },
+        { sid: "enhanced_dmg_based_on_level_percent", min1: 200, max1: 200 },
+        { sid: "attack_dmg_based_on_level_flat", min1: 150, max1: 150 },
+        { sid: "magic_find_based_on_level_percent", min1: 50, max1: 50 }
       ]
     }
   }];
   const r50 = Engine.compute({ ...baseArgs, equipped: lvlItem, characterLevel: 50, mainSkillInfo: null });
   const r100 = Engine.compute({ ...baseArgs, equipped: lvlItem, characterLevel: 100, mainSkillInfo: null });
   const r250 = Engine.compute({ ...baseArgs, equipped: lvlItem, characterLevel: 250, mainSkillInfo: null });
+  assert.strictEqual(r100.totalVit, 65, "Catalog vitality_based_on_level_flat: 65 must yield +65 Vitality at Lv 100 (NOT 6500!)");
+  assert.strictEqual(r100.totalStr, 35, "Catalog strength_based_on_level_flat: 35 must yield +35 Strength at Lv 100");
   assert.ok(r100.totalStr > r50.totalStr, "Should scale up from Lv 50 to Lv 100");
   assert.strictEqual(r250.totalStr, r100.totalStr, "Strength based on level must cap at Lv 100");
   assert.strictEqual(r250.hp, r100.hp, "Life based on level must cap at Lv 100");

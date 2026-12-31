@@ -1270,6 +1270,7 @@ code { background: #241926; color: var(--gold); padding: 1px 5px; border-radius:
 
 .picker-modal-wide { max-width: 1060px !important; height: 86vh; }
 .picker-inline-ctl { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; }
+.picker-inline-ctl[hidden] { display: none !important; }
 .picker-filter-bar {
   display: flex;
   align-items: center;
