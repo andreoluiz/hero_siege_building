@@ -1576,3 +1576,28 @@ html[data-theme="light"] .pob-breakdown-table td {
 .pick-badge.pos { color: #4ade80; background: rgba(34,197,94,0.12); }
 .pick-badge.neg { color: #f87171; background: rgba(239,68,68,0.12); }
 .pick-badge.neu { color: var(--muted); }
+.pick-card.pick-incompat { opacity: 0.42; filter: grayscale(0.45); cursor: not-allowed; }
+.pick-incompat-note { font-size: 10px; color: #f59e0b; margin-top: 2px; }
+.floating-tip.pinned {
+  pointer-events: auto !important;
+  max-height: 74vh;
+  overflow-y: auto;
+  box-shadow: 0 12px 36px rgba(0,0,0,0.68);
+}
+.calc-tip-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin-bottom: 4px;
+}
+.calc-stat-pill {
+  display: inline-block; font-size: 10px; padding: 1px 5px; border-radius: 4px;
+  background: rgba(56,189,248,0.14); color: #7dd3fc; white-space: nowrap;
+}
+.calc-row { cursor: pointer; }
+.calc-row.pinned-row { background: rgba(34,197,94,0.14); border-radius: 4px; }
+.aug-meta-badges { display: flex; flex-wrap: wrap; gap: 4px; margin: 5px 0; }
+.aug-badge { font-size: 10.5px; padding: 2px 6px; border-radius: 4px; background: rgba(192,132,252,0.14); color: #d8b4fe; }
+.aug-stat-pills { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+.aug-stat-pill { font-size: 11px; padding: 2px 7px; border-radius: 4px; background: rgba(250,204,21,0.12); color: var(--gold); font-family: ui-monospace, Consolas, monospace; }
+.aug-lv-table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 10.5px; }
+.aug-lv-table th, .aug-lv-table td { border: 1px solid var(--border); padding: 2px 5px; text-align: center; }
+.aug-lv-table th { background: rgba(255,255,255,0.04); color: var(--muted); font-weight: 600; }

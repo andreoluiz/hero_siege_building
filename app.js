@@ -2085,8 +2085,9 @@
       return;
     }
     const isEquip = key.startsWith("slot:");
+    const curStars = isEquip ? Math.max(0, Math.min(5, Number(state.stars?.[key]) || 0)) : 0;
     const starMods = Array.isArray(state.starMods?.[key]) ? state.starMods[key] : [];
-    const starsCount = starMods.length;
+    const scCount = starMods.length;
     const sprite = resolveItemSprite(it);
     const runes = it.rarity === "runeword" ? renderRuneSequence(it.k) : "";
     const thumb = runes || (sprite ? `<img src="${sprite}" alt="${it.name}" />` : `<span>⚔️</span>`);
@@ -2099,18 +2100,22 @@
           return `<li class="roll-row">• ${formatStatLine(st, activeSocketsForRoll)}</li>`;
         }
         const baseVal = getRoll("gear-5", key, idx, st);
+        const effVal = isEquip && window.PoBEngine?.applyStarScaling
+          ? window.PoBEngine.applyStarScaling(st, baseVal, curStars, it.rarity)
+          : baseVal;
+        const starMark = effVal !== baseVal ? ` <span style="color:var(--gold);font-size:10px;">★</span>` : "";
         const rng = hasRange(st);
         const step = Number.isInteger(st.min1) && Number.isInteger(st.max1) ? 1 : it.rareJewelleryBase ? "any" : 0.1;
-        if (!rng) return `<li class="roll-row">• ${formatStatLine(st, baseVal)}</li>`;
+        if (!rng) return `<li class="roll-row">• ${formatStatLine(st, effVal)}${starMark}</li>`;
         return `
           <li class="roll-row ranged" data-ridx="${idx}">
             <div class="roll-top">
-              <span class="r-txt">• ${formatStatLine(st, baseVal)}</span>
+              <span class="r-txt">• ${formatStatLine(st, effVal)}${starMark}</span>
               <span class="roll-rng">🎛️ ${st.min1}–${st.max1}</span>
             </div>
             <div class="roll-slider-box">
               <input type="range" class="roll-slider" min="${st.min1}" max="${st.max1}" step="${step}" value="${baseVal}" data-ridx="${idx}" />
-              <span class="roll-rng r-val">${baseVal}</span>
+              <span class="roll-rng r-val">${effVal}</span>
             </div>
           </li>
         `;
@@ -2156,13 +2161,19 @@
       }).join("");
 
       const canAddStar = it.rarity !== "runeword" && starMods.length < 5;
-      const starModsHtml = it.rarity === "runeword" ? "" : `
+      const itemStarsBar = it.rarity === "runeword" ? "" : `
+        <div class="stars-bar">
+          <span>★ Stars (${curStars}★ = +${curStars * 8}%):</span>
+          <div>${[0, 1, 2, 3, 4, 5].map(n => `<button type="button" class="star-btn insp-star-btn ${n <= curStars && n > 0 ? "lit" : (n === 0 && curStars === 0 ? "lit" : "")}" data-st="${n}">${n === 0 ? "0★" : "★"}</button>`).join("")}</div>
+        </div>
+      `;
+      const starModsHtml = it.rarity === "runeword" ? "" : `${itemStarsBar}
         <div class="star-mods-box">
           <div class="star-mods-head">
-            <span>★ Satanic Crystal (${starsCount}/5)</span>
-            <button type="button" id="insp-add-star" class="pob-btn mini gold" ${canAddStar ? "" : "disabled"}>+ ★ Estrela</button>
+            <span>💎 Satanic Crystal (${scCount}/5)</span>
+            <button type="button" id="insp-add-star" class="pob-btn mini gold" ${canAddStar ? "" : "disabled"}>+ 💎 Crystal</button>
           </div>
-          ${starRowsHtml || `<div class="muted" style="font-size:11px;">Nenhuma estrela adicionada. Clique em <strong>+ ★ Estrela</strong> para escolher um modificador de Satanic Crystal.</div>`}
+          ${starRowsHtml || `<div class="muted" style="font-size:11px;">Nenhum Satanic Crystal adicionado. Clique em <strong>+ 💎 Crystal</strong> para escolher um modificador extra.</div>`}
         </div>
       `;
 
@@ -2229,7 +2240,7 @@
       <div class="insp-hero">
         <div class="insp-thumb">${thumb}</div>
         <div>
-          <div class="insp-title sl-val r-${it.rarity}">${it.name}${starsCount > 0 ? " " + "★".repeat(starsCount) : ""}</div>
+          <div class="insp-title sl-val r-${it.rarity}">${it.name}${curStars > 0 ? " " + "★".repeat(curStars) : ""}${scCount > 0 ? ` <span style="color:#c084fc;font-size:11px;">💎${scCount}</span>` : ""}</div>
           <div class="insp-sub">${lbl}${it.tier ? " • Tier " + it.tier : ""}${it.drop ? " • " + it.drop : ""}</div>
           ${itemRequirementInfo(it, key.startsWith("slot:") ? key.slice(5) : key)}
         </div>
@@ -2248,9 +2259,24 @@
         state.rolls[key][idx] = v;
         saveState();
         const li = sl.closest(".roll-row");
-        li.querySelector(".r-txt").textContent = `• ${formatStatLine(it.st[idx], v)}`;
-        li.querySelector(".r-val").textContent = v;
+        const effV = isEquip && window.PoBEngine?.applyStarScaling
+          ? window.PoBEngine.applyStarScaling(it.st[idx], v, curStars, it.rarity)
+          : v;
+        const sMark = effV !== v ? ` <span style="color:var(--gold);font-size:10px;">★</span>` : "";
+        li.querySelector(".r-txt").innerHTML = `• ${formatStatLine(it.st[idx], effV)}${sMark}`;
+        li.querySelector(".r-val").textContent = effV;
         recalcAll();
+      });
+    });
+
+    // Eventos das Estrelas de Upgrade (0★–5★ = +8% por estrela)
+    box.querySelectorAll(".insp-star-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        pushGearHistory(`Stars ${key}`);
+        const n = Number(btn.dataset.st);
+        if (n > 0) state.stars[key] = n;
+        else delete state.stars[key];
+        syncActiveSetupSnapshot(); saveState(); recalcAll(); renderItemInspector(key, lbl);
       });
     });
 
@@ -2800,7 +2826,6 @@
           const slots = it.slots || [slot];
           const sm = slots.includes(fslot) || (fslot === "offhand" && slots.includes("weapon"));
           if (!sm) return false;
-          if ((fslot === "weapon" || fslot === "offhand") && !isWeaponCompatibleWithSkill(it)) return false;
           if (pickerRarity && it.r !== pickerRarity) return false;
           if (charmSizeQuery) {
             return it.width === Number(charmSizeQuery[1]) && it.height === Number(charmSizeQuery[2]);
@@ -2818,31 +2843,33 @@
 
     let enriched = rawList.map(e => {
       const fits = !placements || !!placements.get(e);
+      const wepOk = (fslot !== "weapon" && fslot !== "offhand") || isWeaponCompatibleWithSkill(e);
+      const usable = fits && wepOk;
       const dest = placements ? placements.get(e) : key;
       let sim = null;
       let diff = 0;
-      if (fits && (needSimAll || (!isRelic && e.st?.length))) {
+      if (usable && (needSimAll || (!isRelic && e.st?.length))) {
         sim = runCalc({ overrideKey: dest || key, item: catalogToItem(e, isRelic) });
         const sVal = getCalcMetric(sim, impactMetric);
         if (bMetric !== null && sVal !== null) diff = sVal - bMetric;
       }
-      return { entry: e, fits, dest, sim, diff };
+      return { entry: e, fits, wepOk, usable, dest, sim, diff };
     });
 
     if (pickerPostFilters.length > 0) {
-      enriched = enriched.filter(r => r.fits && r.sim && pickerPostFilters.every(f => {
+      enriched = enriched.filter(r => r.usable && r.sim && pickerPostFilters.every(f => {
         const v = getCalcMetric(r.sim, f.metric);
         return v !== null && v >= f.min;
       }));
     }
 
     if (sortMode === "impact") {
-      // Maiores ganhos primeiro, depois neutros, depois perdas
-      enriched.sort((a, b) => Number(b.fits) - Number(a.fits) || b.diff - a.diff || a.entry.n.localeCompare(b.entry.n));
+      // Compatíveis primeiro (maiores ganhos -> neutros -> perdas), depois incompatíveis apagadas
+      enriched.sort((a, b) => Number(b.usable) - Number(a.usable) || b.diff - a.diff || a.entry.n.localeCompare(b.entry.n));
     } else if (sortMode === "level") {
-      enriched.sort((a, b) => Number(b.fits) - Number(a.fits) || (Number(a.entry.lvl) || 0) - (Number(b.entry.lvl) || 0) || a.entry.n.localeCompare(b.entry.n));
+      enriched.sort((a, b) => Number(b.usable) - Number(a.usable) || (Number(a.entry.lvl) || 0) - (Number(b.entry.lvl) || 0) || a.entry.n.localeCompare(b.entry.n));
     } else {
-      enriched.sort((a, b) => Number(b.fits) - Number(a.fits) || a.entry.n.localeCompare(b.entry.n));
+      enriched.sort((a, b) => Number(b.usable) - Number(a.usable) || a.entry.n.localeCompare(b.entry.n));
     }
 
     const sliced = enriched.slice(0, 120);
@@ -2870,14 +2897,16 @@
         if (badges.length) delta = `<div class="pick-sub-badges">${badges.join("")}</div>`;
       }
       const isSel = pickerPreviewState?.candidate === e;
+      const incompatNote = !r.wepOk ? `<div class="pick-incompat-note">⚠️ Incompatível com ${activeMainSkill?.name || "skill"} (requer Wargod)</div>` : "";
       return `
-        <button type="button" class="pick-card ${isSel ? "selected" : ""}" data-pidx="${idx}" ${r.fits ? "" : "disabled"}>
+        <button type="button" class="pick-card ${isSel ? "selected" : ""} ${!r.wepOk ? "pick-incompat" : ""}" data-pidx="${idx}" ${r.usable ? "" : "disabled"}>
           <div class="pick-thumb">${th}</div>
           <div class="pick-meta">
             <div class="pick-name sl-val r-${e.r || "satanic"}">${e.n}</div>
             <div class="pick-sub">${isRelic ? (e.tn || "Relic") : `${e.r || ""}${e.tier ? " • " + e.tier : ""}${e.lvl ? " • Lv " + e.lvl : ""}`}</div>
             ${charmCandidates ? `<div class="pick-sub">${e.width}×${e.height}${r.fits ? "" : " · Choose another cell"}</div>` : ""}
             ${itemRequirementInfo(e, fslot)}
+            ${incompatNote}
             ${delta}
           </div>
         </button>
@@ -2893,7 +2922,7 @@
     pickerGrid.querySelectorAll(".pick-card").forEach(b => {
       b.addEventListener("click", () => {
         const rec = sliced[Number(b.dataset.pidx)];
-        if (!rec || !rec.fits) return;
+        if (!rec || !rec.usable) return;
         const itemObj = catalogToItem(rec.entry, isRelic);
         const initRolls = {};
         (itemObj.st || []).forEach((st, i) => {
@@ -2944,7 +2973,7 @@
         overrideKey: ps.targetKey,
         item: ps.itemObj,
         rolls: ps.rolls,
-        stars: 0,
+        stars: ps.stars || 0,
         starMods: ps.starMods || [],
         sockets: (ps.sockets || []).slice(0, active),
         preserveEnhancements: false
@@ -2968,6 +2997,25 @@
     }
 
     // Controles de Rolls e Estrelas na prévia
+    function buildAugmentDetailHtml(aug, lv) {
+      if (!aug) return "";
+      const lvlIdx = Math.max(0, Math.min((aug.l?.length || 1) - 1, (Number(lv) || 1) - 1));
+      const vals = aug.l?.[lvlIdx] || [];
+      const badges = [];
+      if (aug.p) {
+        if (aug.p.t) badges.push(`⚡ ${aug.p.t}`);
+        if (aug.p.c) badges.push(`🎲 ${aug.p.c}`);
+        if (aug.p.b) badges.push(`⏱️ Buff ${aug.p.b}`);
+      } else {
+        badges.push("✨ Passivo");
+      }
+      const pills = (aug.c || []).map((col, i) => `<span class="aug-stat-pill">${col}: <strong>${vals[i] ?? "—"}</strong></span>`).join("");
+      return `
+        <div class="aug-meta-badges">${badges.map(b => `<span class="aug-badge">${b}</span>`).join("")}</div>
+        <div class="muted" style="font-size:11.5px;line-height:1.45;">${aug.d || ""}</div>
+        ${pills ? `<div class="aug-stat-pills">${pills}</div>` : ""}
+      `;
+    }
     let controlsHtml = "";
     if (ps.isAugment) {
       const maxLv = Math.max(1, ps.candidate.l?.length || 7);
@@ -2976,7 +3024,7 @@
           <span>Augment Level: <strong id="pv-aug-lvl-lbl">Lv ${ps.augLevel}</strong></span>
           <input type="range" id="pv-aug-lvl" min="1" max="${maxLv}" step="1" value="${ps.augLevel}" style="width:140px;accent-color:var(--gold);" />
         </div>
-        <div class="muted" style="font-size:11.5px;">${ps.candidate.d || ""}</div>
+        <div id="pv-aug-details">${buildAugmentDetailHtml(ps.candidate, ps.augLevel)}</div>
       `;
     } else {
       const isEquipPreview = ps.targetKey.startsWith("slot:");
@@ -2986,12 +3034,16 @@
           return `<div class="roll-row">• ${formatStatLine(st, pvActiveS)}</div>`;
         }
         const baseVal = typeof ps.rolls[idx] === "number" ? ps.rolls[idx] : (st.min1 ?? 0);
-        if (!hasRange(st)) return `<div class="roll-row">• ${formatStatLine(st, baseVal)}</div>`;
+        const effVal = isEquipPreview && window.PoBEngine?.applyStarScaling
+          ? window.PoBEngine.applyStarScaling(st, baseVal, ps.stars || 0, ps.itemObj.rarity)
+          : baseVal;
+        const starMark = effVal !== baseVal ? ` <span style="color:var(--gold);font-size:10px;">★</span>` : "";
+        if (!hasRange(st)) return `<div class="roll-row">• ${formatStatLine(st, effVal)}${starMark}</div>`;
         const step = Number.isInteger(st.min1) && Number.isInteger(st.max1) ? 1 : 0.1;
         return `
           <div class="roll-row ranged open" style="margin-bottom:3px;">
-            <div class="roll-top"><span class="pv-r-txt" data-ridx="${idx}">• ${formatStatLine(st, baseVal)}</span><span class="roll-rng">${st.min1}–${st.max1}</span></div>
-            <div class="roll-slider-box"><input type="range" class="roll-slider pv-roll-sl" data-ridx="${idx}" min="${st.min1}" max="${st.max1}" step="${step}" value="${baseVal}" /><span class="roll-rng pv-r-val" data-ridx="${idx}">${baseVal}</span></div>
+            <div class="roll-top"><span class="pv-r-txt" data-ridx="${idx}">• ${formatStatLine(st, effVal)}${starMark}</span><span class="roll-rng">${st.min1}–${st.max1}</span></div>
+            <div class="roll-slider-box"><input type="range" class="roll-slider pv-roll-sl" data-ridx="${idx}" min="${st.min1}" max="${st.max1}" step="${step}" value="${baseVal}" /><span class="roll-rng pv-r-val" data-ridx="${idx}">${effVal}</span></div>
           </div>
         `;
       }).join("") || (ps.itemObj.stats || []).map(s => `<div class="roll-row">• ${s}</div>`).join("");
@@ -3017,10 +3069,14 @@
           `;
         }).join("");
         pvEnhHtml += `
+          <div class="stars-bar" style="margin-top:6px;">
+            <span>★ Stars (${ps.stars || 0}★ = +${(ps.stars || 0) * 8}%):</span>
+            <div>${[0, 1, 2, 3, 4, 5].map(n => `<button type="button" class="star-btn pv-star-btn ${n <= (ps.stars || 0) && n > 0 ? "lit" : (n === 0 && !(ps.stars || 0) ? "lit" : "")}" data-st="${n}">${n === 0 ? "0★" : "★"}</button>`).join("")}</div>
+          </div>
           <div class="star-mods-box" style="margin-top:6px;">
             <div class="star-mods-head">
-              <span>★ Satanic Crystal (${pvStars.length}/5)</span>
-              <button type="button" id="pv-add-star" class="pob-btn mini gold" ${pvStars.length < 5 ? "" : "disabled"}>${T("stars.add")}</button>
+              <span>💎 Satanic Crystal (${pvStars.length}/5)</span>
+              <button type="button" id="pv-add-star" class="pob-btn mini gold" ${pvStars.length < 5 ? "" : "disabled"}>+ 💎 Crystal</button>
             </div>
             ${starRows}
           </div>
@@ -3083,7 +3139,7 @@
         overrideKey: ps.targetKey,
         item: ps.itemObj,
         rolls: ps.rolls,
-        stars: 0,
+        stars: ps.stars || 0,
         starMods: ps.starMods || [],
         sockets: (ps.sockets || []).slice(0, active),
         preserveEnhancements: false
@@ -3175,6 +3231,8 @@
       ps.augLevel = Number(e.target.value);
       const lbl = document.getElementById("pv-aug-lvl-lbl");
       if (lbl) lbl.textContent = `Lv ${ps.augLevel}`;
+      const det = document.getElementById("pv-aug-details");
+      if (det) det.innerHTML = buildAugmentDetailHtml(ps.candidate, ps.augLevel);
       renderDiffTableOnly(computePreviewSim());
     });
     pane.querySelectorAll(".pv-roll-sl").forEach(sl => {
@@ -3195,7 +3253,13 @@
       });
     });
 
-    // Eventos de Estrelas (Satanic Crystal) e Sockets na Prévia
+    // Eventos de Estrelas (0★–5★), Satanic Crystal e Sockets na Prévia
+    pane.querySelectorAll(".pv-star-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        ps.stars = Number(btn.dataset.st);
+        renderPickerPreview();
+      });
+    });
     document.getElementById("pv-add-star")?.addEventListener("click", () => {
       ps.starMods ||= [];
       if (ps.starMods.length < 5) {
@@ -3271,7 +3335,7 @@
         renderItemsView();
       } else {
         const { active } = getPreviewActiveSockets();
-        equipPickerItem(pickerCtx.key, ps.targetKey, ps.itemObj, ps.rolls, false, 0, {
+        equipPickerItem(pickerCtx.key, ps.targetKey, ps.itemObj, ps.rolls, false, ps.stars || 0, {
           starMods: ps.starMods || [],
           sockets: (ps.sockets || []).slice(0, active),
           socketCount: active
@@ -3291,7 +3355,7 @@
         stagedBatch[ps.targetKey] = {
           item: ps.itemObj,
           rolls: { ...ps.rolls },
-          stars: 0,
+          stars: ps.stars || 0,
           starMods: (ps.starMods || []).map(m => ({ ...m })),
           sockets: (ps.sockets || []).slice(0, active),
           socketCount: active,
@@ -4033,7 +4097,7 @@
         [T("calcs.hitsPerUse"), `${t.hitsPerUse}× ${formatOriginBadge(t.hitsPerUseSource)}`, false, [], [{ value: t.hitsPerUse, source: T(`calcs.origin.${t.hitsPerUseSource}`), name: t.skillName, origin: t.hitsPerUseSource }]],
         [T("calcs.usesPerSec"), `${t.aps}/s (${t.rateSource.toUpperCase()}${t.effCooldown ? ` · CD ${t.effCooldown}s` : ""})`, false, ["attacks_per_second_base", "attack_speed_percent", "faster_cast_rate_percent", "cooldown_recovery_percent"]],
         [T("calcs.directDps"), t.dpsAvailable ? fmtCompact(t.estDps) : unavail, false, ["attack_dmg_base", "enhanced_dmg_percent", "attack_dmg_percent", "additive_physical_dmg_flat", "combat_damage_percent", "cond_bonus"], t.skillSources],
-        ...(t.estDotDps > 0 ? [[`Estimated DoT DPS (${t.dotType || "ailment"})`, `${fmtCompact(t.estDotDps)} ${formatOriginBadge("assumed")}`, false, ["ailment_damage_percent", "bleed_damage_percent", "burning_damage_percent", "poison_damage_percent", "frostbite_damage_percent", "shadowburn_damage_percent", "stasis_damage_percent", "ailment_critical_strike_chance_percent", "ailment_critical_strike_dmg_percent", "poison_tick_frequency_percent"]]] : []),
+        ["Estimated DoT DPS", t.estDotDps > 0 ? `${fmtCompact(t.estDotDps)} (${t.dotType || "ailment"}) ${formatOriginBadge("assumed")}` : `0 <span class="muted" style="font-size:10.5px;">(sem DoT nesta skill)</span>`, t.estDotDps === 0, ["ailment_damage_percent", "bleed_damage_percent", "burning_damage_percent", "poison_damage_percent", "frostbite_damage_percent", "shadowburn_damage_percent", "stasis_damage_percent", "ailment_critical_strike_chance_percent", "ailment_critical_strike_dmg_percent", "poison_tick_frequency_percent"]],
         ...(t.summonDpsMult > 1 ? [["Summon / Sentry DPS Mult", `×${t.summonDpsMult.toFixed(2)}`, false, ["summon_dmg_percent", "summon_attack_speed_percent", "summon_amount_flat", "sentry_damage_percent", "sentry_attack_speed_percent", "sentry_amount", "guardian_damage_percent", "guardian_attack_speed_percent"]]] : []),
         [T("calcs.coverage"), covLabel, false, [], []],
         ...(t.projectilesEmitted ? [[T("calcs.projectiles"), `${t.projectilesEmitted}`, false, [], [{ value: t.projectilesEmitted, source: "Skill", name: "Emitted count (does not auto-multiply single-target hits)", origin: "documented" }]]] : []),
@@ -4128,29 +4192,137 @@
       return `<div class="calc-box ${b.cls}"><div class="calc-box-head"><span>${b.title}</span></div><div class="calc-rows">${rowsHtml || `<span class="muted">Nenhum ativo</span>`}</div></div>`;
     }).join("");
 
-    // Hover Source Breakdown estilo PoB (Print 3)
+    // Hover + Click-to-Pin Source Breakdown estilo PoB (com rótulo claro de Stat e unidade)
+    const STAT_SHORT_LABELS = {
+      attack_dmg_base: "Base Weapon Dmg",
+      enhanced_dmg_percent: "Enhanced Dmg",
+      enhanced_dmg_based_on_level_percent: "ED / Lv",
+      attack_dmg_percent: "Attack Dmg",
+      additive_physical_dmg_flat: "Flat Phys Dmg",
+      physical_dmg_percent: "Physical Dmg",
+      physical_skill_dmg_percent: "Phys Skill Dmg",
+      combat_damage_percent: "Combat Dmg",
+      cond_bonus: "Extra Dmg vs Ailment",
+      all_skills_flat: "+All Skills",
+      all_skills_flat_class: "+Class Skills",
+      physical_skills_flat: "+Phys Skills",
+      melee_skills_flat: "+Melee Skills",
+      attacks_per_second_base: "Base APS",
+      attack_speed_percent: "Attack Speed",
+      total_attack_speed_percent: "Total IAS",
+      faster_cast_rate_percent: "Cast Rate",
+      cooldown_recovery_percent: "Skill Haste",
+      critical_strike_chance_percent: "Crit Chance",
+      critical_strike_dmg_percent: "Crit Dmg",
+      spell_crit_chance_percent: "Spell Crit",
+      spell_crit_dmg_percent: "Spell Crit Dmg",
+      target_defense_ignored_percent: "Ignore Def",
+      life_flat: "Flat Life",
+      life_percent: "Max Life",
+      vitality_flat: "Vitality",
+      strength_flat: "Strength",
+      dexterity_flat: "Dexterity",
+      intelligence_flat: "Intelligence",
+      all_attributes_flat: "All Attr",
+      all_resist_percent: "All Res",
+      fire_resist_percent: "Fire Res",
+      cold_resist_percent: "Cold Res",
+      lightning_resist_percent: "Light Res",
+      arcane_resist_percent: "Arcane Res",
+      poison_resist_percent: "Poison Res",
+      defense_base: "Base Def",
+      armor_flat: "Flat Armor",
+      reduced_physical_dmg_taken_percent: "Phys DR",
+      reduced_magic_dmg_taken_percent: "Magic DR",
+      reduced_all_dmg_taken_percent: "All DR"
+    };
+    const formatSrcStatLabel = s => {
+      if (!s.sid) {
+        if (s.source === "Main Skill") return "Skill Mult";
+        if (s.source === "Synergy") return "Synergy";
+        if (s.source === "Skill") return "Base Lv";
+        if (s.source === "Gear" && /\+All/.test(s.name || "")) return "+Skills";
+        return s.source || "Stat";
+      }
+      if (STAT_SHORT_LABELS[s.sid]) return STAT_SHORT_LABELS[s.sid];
+      return s.sid.replace(/_percent$/, "").replace(/_flat$/, "").replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+    };
+    const formatSrcValue = s => {
+      const isPct = Boolean(s.sid && (s.sid.endsWith("_percent") || s.sid === "cond_bonus")) || s.source === "Synergy" || (s.source === "Main Skill" && /\(Attack Damage\)/i.test(s.name || ""));
+      const sign = s.value > 0 ? "+" : "";
+      return `${sign}${s.value}${isPct ? "%" : ""}`;
+    };
+
+    const unpinCalcTip = () => {
+      document.querySelectorAll(".calc-row.pinned-row").forEach(r => r.classList.remove("pinned-row"));
+      window._pinnedCalcRowEl = null;
+      globalTip.classList.remove("pinned", "visible");
+      globalTip.style.borderColor = "#8a642c";
+    };
+    const buildCalcTipHtml = (info, isPinned) => {
+      const srcs = t.getSources(info.sids, info.extra);
+      let bodyHtml = "";
+      if (!srcs.length) {
+        bodyHtml = `<div class="muted" style="margin-top:4px;">Nenhuma fonte ativa (0)</div>`;
+      } else {
+        const trs = srcs.map(s => `<tr><td>${formatSrcValue(s)}</td><td><span class="calc-stat-pill">${formatSrcStatLabel(s)}</span></td><td>${s.source}</td><td>${s.name}</td><td>${formatOriginBadge(s.origin || "documented")}</td></tr>`).join("");
+        bodyHtml = `<table class="pob-breakdown-table"><thead><tr><th>Value</th><th>Stat</th><th>Source</th><th>Source Name</th><th>Origin</th></tr></thead><tbody>${trs}</tbody></table>`;
+      }
+      const closeBtn = isPinned
+        ? `<button type="button" id="calc-tip-close" class="pob-btn mini danger" title="Fechar">✕</button>`
+        : `<span class="muted" style="font-size:10px;">Clique p/ fixar</span>`;
+      return `<div class="calc-tip-head"><strong style="color:#4ade80">${info.label}: ${info.val}</strong>${closeBtn}</div>${bodyHtml}`;
+    };
+
     container.querySelectorAll(".calc-row").forEach(el => {
       const info = rowDataMap[Number(el.dataset.calcRid)];
       el.addEventListener("mouseenter", e => {
-        const srcs = t.getSources(info.sids, info.extra);
-        let bodyHtml = "";
-        if (!srcs.length) {
-          bodyHtml = `<div class="muted" style="margin-top:4px;">Nenhuma fonte ativa (0)</div>`;
-        } else {
-          const trs = srcs.map(s => `<tr><td>${s.value > 0 ? "+" : ""}${s.value}</td><td>${s.source}</td><td>${s.name}</td><td>${formatOriginBadge(s.origin || "documented")}</td></tr>`).join("");
-          bodyHtml = `<table class="pob-breakdown-table"><thead><tr><th>Value</th><th>Source</th><th>Source Name</th><th>Origin</th></tr></thead><tbody>${trs}</tbody></table>`;
-        }
+        if (globalTip.classList.contains("pinned")) return;
         globalTip.style.borderColor = "#22c55e";
-        globalTip.innerHTML = `<strong style="color:#4ade80">${info.label}: ${info.val}</strong>${bodyHtml}`;
+        globalTip.innerHTML = buildCalcTipHtml(info, false);
         globalTip.classList.add("visible");
         posTip(globalTip, e);
       });
-      el.addEventListener("mousemove", e => posTip(globalTip, e));
+      el.addEventListener("mousemove", e => {
+        if (!globalTip.classList.contains("pinned")) posTip(globalTip, e);
+      });
       el.addEventListener("mouseleave", () => {
+        if (globalTip.classList.contains("pinned")) return;
         globalTip.classList.remove("visible");
         globalTip.style.borderColor = "#8a642c";
       });
+      el.addEventListener("click", e => {
+        e.stopPropagation();
+        if (window._pinnedCalcRowEl === el && globalTip.classList.contains("pinned")) {
+          unpinCalcTip();
+          return;
+        }
+        document.querySelectorAll(".calc-row.pinned-row").forEach(r => r.classList.remove("pinned-row"));
+        window._pinnedCalcRowEl = el;
+        el.classList.add("pinned-row");
+        globalTip.style.borderColor = "#facc15";
+        globalTip.innerHTML = buildCalcTipHtml(info, true);
+        globalTip.classList.add("visible", "pinned");
+        posTip(globalTip, e);
+        document.getElementById("calc-tip-close")?.addEventListener("click", ev => {
+          ev.stopPropagation();
+          unpinCalcTip();
+        });
+      });
     });
+    if (!window._calcPinDismissBound) {
+      window._calcPinDismissBound = true;
+      document.addEventListener("click", e => {
+        if (globalTip.classList.contains("pinned") && !globalTip.contains(e.target) && !e.target.closest?.(".calc-row")) {
+          unpinCalcTip();
+        }
+      });
+      window.addEventListener("keydown", e => {
+        if (e.key === "Escape" && globalTip.classList.contains("pinned")) {
+          unpinCalcTip();
+        }
+      });
+    }
   }
 
   // ==================== CODEX VIEW ====================
@@ -4517,13 +4689,30 @@
         `;
       }).join("");
     } else if (activeCodexTab === "cx-aug") {
-      const list = FULL_AUGMENTS.filter(a => matchesMultiSearch(`${a.n} ${a.d || ""}`, q));
-      body.innerHTML = list.map(a => `
-        <div class="cx-card">
-          <div class="cx-title" style="color:#c084fc">✨ ${a.n}</div>
-          <div class="cx-sub">${a.d || ""}</div>
-        </div>
-      `).join("");
+      const list = FULL_AUGMENTS.filter(a => matchesMultiSearch(`${a.n} ${a.d || ""} ${(a.c || []).join(" ")} ${a.p?.t || "passive"}`, q));
+      body.innerHTML = list.map(a => {
+        const badges = [];
+        if (a.p) {
+          if (a.p.t) badges.push(`⚡ ${a.p.t}`);
+          if (a.p.c) badges.push(`🎲 ${a.p.c}`);
+          if (a.p.b) badges.push(`⏱️ Buff ${a.p.b}`);
+        } else {
+          badges.push("✨ Passivo");
+        }
+        const cols = a.c || [];
+        const lvls = a.l || [];
+        const tableHtml = (cols.length && lvls.length)
+          ? `<table class="aug-lv-table"><thead><tr><th>Stat</th>${lvls.map((_, i) => `<th>Lv${i + 1}</th>`).join("")}</tr></thead><tbody>${cols.map((col, ci) => `<tr><td style="text-align:left;color:var(--gold);">${col}</td>${lvls.map(row => `<td>${row[ci] ?? "—"}</td>`).join("")}</tr>`).join("")}</tbody></table>`
+          : "";
+        return `
+          <div class="cx-card">
+            <div class="cx-title" style="color:#c084fc">✨ ${a.n}</div>
+            <div class="aug-meta-badges">${badges.map(b => `<span class="aug-badge">${b}</span>`).join("")}</div>
+            <div class="cx-sub">${a.d || ""}</div>
+            ${tableHtml}
+          </div>
+        `;
+      }).join("");
     } else if (activeCodexTab === "cx-boss") {
       const catByKey = new Map(EQUIPMENT_CATALOG.map(item => [item.k, item]));
       const normBoss = s => (s || "").toLowerCase().replace(/\(.*?\)/g, "").replace(/^the\s+/, "").replace(/[^a-z0-9]/g, "");

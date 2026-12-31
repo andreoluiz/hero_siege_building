@@ -359,20 +359,25 @@ test("14. eHP breakdown by damage type and preset isEstimate + physMitPct overri
   assert.ok(rCustom.avgHit < rPreset.avgHit);
 });
 
-test("15. Real Satanic Crystal stars apply exact rolled modifiers without legacy +10% inflation", () => {
+test("15. Separated Item Stars (0-5★ = +8%/★) and Satanic Crystal modifiers work independently", () => {
   const stStr = { sid: "strength_flat", min1: 100, max1: 200 };
-  assert.strictEqual(Engine.applyStarScaling(stStr, 150, 5, "satanic"), 150, "Legacy +10% star scaling must be disabled");
+  const stSk = { sid: "all_skills_flat", min1: 3, max1: 5 };
+  assert.strictEqual(Engine.applyStarScaling(stStr, 150, 5, "satanic"), 210, "5★ must scale eligible stat by +40% (150 -> 210)");
+  assert.strictEqual(Engine.applyStarScaling(stSk, 4, 5, "satanic"), 4, "+All Skills must NOT scale with stars");
+  assert.strictEqual(Engine.applyStarScaling(stStr, 150, 5, "runeword"), 150, "Runewords must NOT scale with stars");
   const rNoStar = Engine.compute({ ...baseArgs, mainSkillInfo: null });
-  const rWithStar = Engine.compute({
+  const rWithBoth = Engine.compute({
     ...baseArgs,
     mainSkillInfo: null,
+    getStarsFn: (_, key) => key === "slot:weapon" ? 5 : 0,
     getStarModsFn: (_, key) => key === "slot:weapon"
       ? [{ modId: "sc_phys_sk", value: 3 }, { modId: "sc_all_res", value: 20 }, { modId: "sc_tinkered_socket", value: 1 }]
       : []
   });
-  assert.strictEqual(rWithStar.physSkills - rNoStar.physSkills, 3, "Satanic Crystal +3 Physical Skills must apply");
-  assert.strictEqual(rWithStar.effFire - rNoStar.effFire, 20, "Satanic Crystal +20 All Res must apply");
-  const physSkillSrc = (rWithStar.sources?.physical_skills_flat || []).find(x => x.source === "Satanic Crystal");
+  assert.ok(rWithBoth.ed > rNoStar.ed, "5★ must scale Enhanced Damage (+40%)");
+  assert.strictEqual(rWithBoth.physSkills - rNoStar.physSkills, 3, "Satanic Crystal +3 Physical Skills must apply");
+  assert.strictEqual(rWithBoth.effFire - rNoStar.effFire, 20, "Satanic Crystal +20 All Res must apply");
+  const physSkillSrc = (rWithBoth.sources?.physical_skills_flat || []).find(x => x.source === "Satanic Crystal");
   assert.ok(physSkillSrc && physSkillSrc.value === 3, "Must record Satanic Crystal as breakdown source");
 });
 

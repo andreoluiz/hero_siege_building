@@ -152,9 +152,23 @@ window.PoBEngine = (function () {
     "poison damage": "poison_skill_dmg_flat"
   };
 
-  // Estrelas reais (Satanic Crystal Modifiers) adicionam modificadores específicos por estrela em vez de multiplicar stats base por +10%.
-  function isStarScalableStat() { return false; }
-  function applyStarScaling(st, val) { return Number(val) || 0; }
+  // Estrelas do item (0★–5★): +8% por estrela (até +40% em 5★) nos rolls elegíveis; separado de Satanic Crystal Modifiers.
+  function isStarScalableStat(st) {
+    const sid = st?.sid || "";
+    if (!sid) return false;
+    if (sid.includes("_skills_flat") || sid === "all_skills_flat" || sid === "all_skills_flat_class") return false;
+    if (sid === "socketed_flat" || sid === "tinkered_socket" || sid === "attacks_per_second_base") return false;
+    if (sid === "crushing_blow_stacks_flat" || sid === "grant_spell" || sid === "grant_aura") return false;
+    if (sid.startsWith("chance_when_") || sid.startsWith("chance_after_") || sid.endsWith("_none")) return false;
+    return true;
+  }
+  function applyStarScaling(st, val, stars = 0, rarity = "") {
+    const n = Number(val) || 0;
+    const s = Math.max(0, Math.min(5, Math.floor(Number(stars) || 0)));
+    if (!s || rarity === "runeword" || !isStarScalableStat(st)) return n;
+    const scaled = n * (1 + s * 0.08);
+    return Number.isInteger(n) ? Math.round(scaled) : Math.round(scaled * 100) / 100;
+  }
 
   function resolveHitsPerUse(mainSkillInfo, manualHitsPerUse) {
     if (manualHitsPerUse !== null && manualHitsPerUse !== undefined && manualHitsPerUse !== "") {
@@ -323,10 +337,11 @@ window.PoBEngine = (function () {
           if (!sources.attacks_per_second_base) sources.attacks_per_second_base = [];
           sources.attacks_per_second_base.push({ value: val, source: srcType, name: itemLabel, origin: "documented" });
         } else {
+          const starScaled = applyStarScaling(st, val, stars, item.rarity);
           // Nos bancos do catálogo (Hero Siege), stats "*_based_on_level_*" armazenam o valor TOTAL no nível 100 (exceto Rare Jewellery / perLevel).
           const effVal = (st.sid.includes("based_on_level") && !item.rareJewelleryBase && !st.perLevel)
-            ? (val / 100)
-            : val;
+            ? (starScaled / 100)
+            : starScaled;
           add(st.sid, effVal, srcType, itemLabel, "documented");
         }
       });
@@ -651,7 +666,9 @@ window.PoBEngine = (function () {
     function getSources(sids, extraRows = []) {
       const out = [];
       for (const sid of (sids || [])) {
-        if (sources[sid]) out.push(...sources[sid]);
+        if (sources[sid]) {
+          for (const s of sources[sid]) out.push(Object.assign({ sid }, s));
+        }
       }
       for (const er of (extraRows || [])) {
         if (er && er.value !== undefined && er.value !== null && er.value !== 0) out.push(er);
